@@ -107,9 +107,7 @@ A **No** is not remembered: a missing tool is offered again on the next run.
 
 **MCP and your data** — the public Microsoft Learn documentation server is added to `.vscode/mcp.json` when the file can be patched safely ([1.2](#12-what-the-installer-puts-on-your-machine)). The two MCP extensions and the two remote data servers reach your Fabric data only after you sign in, with the permissions your account has: installing an extension or configuring a server does not connect it ([1.5](#15-your-first-session)).
 
-> **No optional CLI is required.** Git is the only command-line prerequisite. `fab`, `az` and the specialist CLIs are optional: full-local mode needs none of them, and agents fall back when one is missing.
-
-> **Full-local mode needs none of the optional tools.** They power the live and hybrid ways of working ([2.2](#22-three-ways-of-working)). "Recommended" is advice, not consent. If company policy blocks an install you agreed to, the installer prints a warning and continues.
+> **Git is the only command-line prerequisite.** Full-local mode needs none of the optional tools, which extend the capabilities of live and hybrid workflows ([2.2](#22-three-ways-of-working)). Agents use documented fallbacks where available. "Recommended" is advice, not consent. If company policy blocks an install you agreed to, the installer prints a warning and continues.
 
 ## 1.2 What the installer puts on your machine
 
@@ -213,7 +211,7 @@ No prompts. Clones `skills-for-fabric` and `power-bi-agentic-development`. If th
 
 ### Step 6 of 9 — Writing Custom Skills
 
-No prompts. Writes the eleven maintainer-authored skills under `.github/skills/`: five for Fabric (`fabric-tmdl`, `fabric-pipelines`, `fabric-cli-policy`, `fabric-housekeeping`, `fabric-ai-readiness`) and six for custom visuals (`pbiviz-pbip-reconstruction`, `pbiviz-source-conversion`, `pbiviz-ibcs-semantic-contract`, `pbiviz-interaction-regression`, `pbiviz-release-safety`, `pbiviz-alm-release`).
+No prompts. Writes the eleven custom skills under `.github/skills/`: five for Fabric (`fabric-tmdl`, `fabric-pipelines`, `fabric-cli-policy`, `fabric-housekeeping`, `fabric-ai-readiness`) and six for custom visuals (`pbiviz-pbip-reconstruction`, `pbiviz-source-conversion`, `pbiviz-ibcs-semantic-contract`, `pbiviz-interaction-regression`, `pbiviz-release-safety`, `pbiviz-alm-release`).
 
 ### Step 7 of 9 — Writing Agent Definitions
 
@@ -429,7 +427,7 @@ All three share one promotion path ([2.3](#23-the-fabric-development-lifecycle))
 
 <p align="center"><img src="assets/workflow-mode-local.png" alt="Mode A, full local: agents edit local files with the Fabric extension and Git, push to the Fabric DEV workspace, commit to the dev branch, promote by pull request to the prod branch, and sync to Fabric PROD" width="100%"/></p>
 
-**B — Full live (in-workspace, no local round-trip).** Works best with `fab`/`az` and the two MCP servers. The MCP servers add specific capabilities (the Power BI modeling MCP, for example, gives transactional live model edits); without them, agents use the supported REST/CLI fallbacks ([2.4](#24-optional-clis-and-mcp-servers--what-each-unlocks)).
+**B — Full live (in-workspace, no local round-trip).** Works best with `fab`/`az`, the Fabric MCP and the Power BI modeling MCP. These integrations add specific capabilities (the Power BI modeling MCP, for example, supports transactional live model edits). Where available, agents use REST/CLI fallbacks when MCP tools cannot be used ([2.4](#24-optional-clis-and-mcp-servers--what-each-unlocks)).
 1. Agents connect via **Fabric REST** (`updateDefinition`) and, when installed and signed in, the **MCP servers**.
 2. **Run DAX** (`EVALUATE`) on running models and **SQL** on Lakehouse/SQL endpoints; read real GUIDs and endpoints.
 3. **Edit definitions in place** and **create items**.
@@ -693,11 +691,11 @@ So I built a multi-agent workspace. A **master agent** starts the session and ro
 
 The **agent → tools → skills** chain turned out to matter as much as the agents. Each agent owns a small, fixed set of tools. It uses a tool when the machine's `tool-status.json` inventory says it is installed and falls back when it is not, so the workspace stays usable without the optional tools. Each agent loads only the skills its current subtask needs ([3.5](#35-agent--tools--skills-matrix)).
 
-What began as nine agents is now a Master, two cross-domain reviewers, eight Team Leads and 43 workers ([3.4](#34-the-agent-organisation)), and it keeps changing with real use. I packaged it as a one-click installer so that others can reproduce it.
+What started as a small team of agents has now grown into an organisation of 54 agents: a Master, two cross-domain reviewers, eight Team Leads and 43 workers ([3.4](#34-the-agent-organisation)). It keeps evolving as I use it. I packaged it as a one-click installer so that others can reproduce it.
 
 ## 3.2 What this is / is not
 
-**Is:** a VS Code workspace bootstrapper for Fabric developers · a configuration bundle for GitHub Copilot Chat in VS Code (local Agent Mode) · a local-first Fabric accelerator with optional live tooling · a repeatable package of the maintainer's real-world workflow.
+**Is:** a VS Code workspace bootstrapper for Fabric developers · a configuration bundle for GitHub Copilot Chat in VS Code (local Agent Mode) · a local-first Fabric accelerator with optional live tooling · a repeatable setup based on my daily Fabric development workflow.
 
 **Is not:** an official Microsoft product · a hosted service · a plugin distribution for GitHub Copilot CLI or Claude Code · a replacement for Fabric Git integration, deployment review or governance · a guarantee that AI edits are correct without human review.
 
@@ -775,7 +773,7 @@ The 43 workers inherit the same gates and loading rules, each with a narrower ar
 |---|---|---|
 | **Bounded scope, single responsibility** | One agent owns one workload | Master assigns one writer per artifact |
 | **Deterministic tool gating** | Check first, then use or fall back | An agent uses a tool only when `tool-status.json` says `<key>.found` |
-| **Graceful degradation** | A missing tool slows you down, never blocks you | Every owned tool has a documented fallback |
+| **Graceful degradation** | A missing tool does not prevent work that can be completed through an available fallback | Agents use documented fallbacks where available and report capabilities that remain unavailable |
 | **Minimum-necessary context** | Load only what the subtask needs | Pinned skills per role; workers get a lean contract and a self-contained WORK ORDER |
 | **Topic-based routing** | The task type chooses the specialist, not what is installed | A missing tool never changes the owner |
 | **Lean, deterministic startup** | One status call, then work | `Get-SessionStatus.ps1` once per session |
@@ -818,7 +816,7 @@ Whatever its state, a skill grants nothing: skills inform, they never authorise 
 
 Skills hold the exact rules: TMDL tabs-only indentation, property ordering, lineageTag handling, activity references, file structure. Agents are instructed to read the relevant skill **before** they generate code.
 
-**Provenance & licensing.** `skills-for-fabric` is MIT. `power-bi-agentic-development` is **GPL-3.0** and used **only as a locally cloned, gitignored reference** — never copied, AI-rewritten or redistributed here. The custom skills are original maintainer-authored works (`fabric-tmdl` and `fabric-cli-policy` from the maintainer's own practice; `fabric-pipelines` derived from Microsoft sources plus working experience). A repository renamed or removed at GitHub level breaks the clone step until references are updated.
+**Provenance & licensing.** `skills-for-fabric` is MIT. `power-bi-agentic-development` is **GPL-3.0** and used **only as a locally cloned, gitignored reference** — never copied, AI-rewritten or redistributed here. The custom skills are original to this project. `fabric-tmdl` and `fabric-cli-policy` are based on my own development practices, while `fabric-pipelines` draws on Microsoft documentation and my practical experience. A repository renamed or removed at GitHub level breaks the clone step until references are updated.
 
 ## 3.8 How it works under the hood
 
@@ -891,13 +889,13 @@ Found a problem? [Open an issue](https://github.com/SteCiu01/Fabric-Agentic-Work
 
 This is a **personal and community project**, not an official Microsoft product and not affiliated with Microsoft; no guarantees of any kind.
 
-**AI involvement:** built with significant help from **GitHub Copilot** — installer scripts, agent files, skills, documentation and much of the heavy lifting. The core ideas, design decisions and testing are the maintainer's.
+**AI involvement:** I built this project with significant help from **GitHub Copilot**, from installer scripts and agent definitions to skills and documentation. I define the core ideas, make the design decisions and oversee the testing.
 
 **Use with care:** review the code before running it, and do not use it in production without understanding what the scripts do.
 
 **Third-party dependencies:** the two cloned repositories are independent open-source projects; this project has no control over their content or availability. See [3.7](#37-skills--where-they-come-from) for licensing.
 
-Used regularly by the maintainer in real Fabric work — local, live and hybrid. Structure is covered by the automated suite; agent *behaviour* is prompt-driven and keeps being tuned from real use.
+I use this workspace regularly in my Fabric work, across local, live and hybrid workflows. The automated test suite covers the structure of the workspace, while agent *behaviour* is prompt-driven and something I keep refining through everyday use.
 
 ---
 

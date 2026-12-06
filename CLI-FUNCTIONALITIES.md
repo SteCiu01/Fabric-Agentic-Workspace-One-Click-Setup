@@ -7,7 +7,7 @@ terminal or wants to follow what the agents run.
 The agents run in GitHub Copilot Chat in VS Code, in local Agent Mode. The CLIs in this guide
 are tools that the agents, or you, run in a terminal.
 
-- **No CLI is required.** The Fabric VS Code extension and the agents editing local files
+- **No optional CLI is required for full-local work.** The Fabric VS Code extension and the agents editing local files
   work without one; Git is the only command-line prerequisite. A CLI adds terminal access to
   the Fabric control plane and data plane.
 - **The Fabric CLI (`fab`) is the default.** The Azure CLI (`az`) is the fallback for what
@@ -22,9 +22,9 @@ are tools that the agents, or you, run in a terminal.
   again on the next run. What the installer checks and asks:
   [README, Step 2](README.md#step-2-of-9--checking-prerequisites).
 - **Agents check before they call.** An agent reads `.github/agent-docs/tool-status.json`
-  (`<key>.found`) before it calls a tool. When the tool is absent it does one optional live
-  re-check, then uses the documented fallback. A task never fails only because a CLI is
-  missing.
+  (`<key>.found`) before it calls a tool. When the tool is absent, it does one optional live
+  re-check and uses the documented fallback where available. Operations without a suitable
+  fallback require the missing capability before they can proceed.
 
 The tables are a working set, not a full reference for every Fabric, Power BI, Azure or SQL
 command. Command groups and flags change, most often in the newer and preview tools. Confirm
