@@ -99,7 +99,7 @@ Describe 'Documentation matches what the installer ships and asks' {
         ($fabric + $pbiviz) | Should -Be $total -Because 'every house skill is a fabric-* or a pbiviz-* skill; a new family needs a new sentence in the README'
         $script:Readme | Should -Match ([regex]::Escape("$($script:Words[$total]) embedded skills ($($script:Words[$fabric]) for Fabric, $($script:Words[$pbiviz]) for Power BI custom visual development)"))
         $script:Readme | Should -Match ([regex]::Escape("$total custom skills"))
-        $script:Readme | Should -Match ([regex]::Escape("Writes the $($script:Words[$total]) maintainer-authored skills"))
+        $script:Readme | Should -Match ('(?im)^No prompts\. Writes the ' + [regex]::Escape($script:Words[$total]) + ' (?:custom|maintainer-authored) skills\b')
         # No other count of house skills may linger anywhere in the README.
         $counted = 0
         foreach ($hit in [regex]::Matches($script:Readme, '(?i)\b(\w+) (embedded|custom|maintainer-authored) skills\b')) {
