@@ -45,7 +45,7 @@ $script:Root = [IO.Path]::GetFullPath($script:Root).TrimEnd('\')
 
 # What a documentation review covers: the product source, the images, the documents, and the review
 # controls themselves (a review made under other rules is not a review of these). Tests and workflows are not part of it.
-$script:SourceFolders = @('fabric-agentic-installer', 'schema', 'assets')
+$script:SourceFolders = @('fabric-agentic-installer', 'tools', 'assets')
 $script:Documents = @('README.md', 'CHANGELOG.md', 'CLI-FUNCTIONALITIES.md', 'CONTRIBUTING.md', 'tests/README.md', 'SECURITY.md', 'CODE_OF_CONDUCT.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md')
 $script:ControlFiles = @('.github/agents/communication-writer.agent.md', '.github/skills/product-communication/SKILL.md', '.github/hooks/Doc-Review.ps1', '.github/hooks/documentation-review.json', '.github/hooks/policy-approvals.json')
 # The only files a Communication Writer run may change. Everything else in the repository is compared before and after.
@@ -57,7 +57,9 @@ $script:GuardSkipFolders = @('.git', '.venv', 'venv', 'env', '__pycache__', 'nod
 $script:GuardSkipFiles = '(?i)(\.tmp|\.bak|\.orig|\.pyc)$|(^|/)(testresults\.xml|Thumbs\.db|\.DS_Store)$'
 $script:WriterName = 'Communication Writer'
 # Full path: the terminal of an agent is not always in the repository root (a window with several folders).
-$script:SelfCommand = 'powershell -NoProfile -ExecutionPolicy Bypass -File "' + $PSCommandPath + '"'
+$script:SelfCommand = 'powershell -NoProfile -ExecutionPolicy RemoteSigned -File "' + $PSCommandPath + '"'
+# Copilot hook events (documented camelCase names) and their VS Code compatible PascalCase aliases.
+$script:HookEventNames = [ordered]@{ UserPromptSubmit = 'userPromptSubmitted'; SubagentStart = 'subagentStart'; SubagentStop = 'subagentStop'; Stop = 'agentStop' }
 
 function Get-Sha256Hex([byte[]]$Bytes) {
     $sha = [Security.Cryptography.SHA256]::Create()
@@ -318,8 +320,9 @@ function Use-SubagentPromptMarker([string]$Sid) {
     return $false
 }
 
-function Invoke-PromptEvent([string]$Sid) {
-    if (Use-SubagentPromptMarker $Sid) {
+function Invoke-PromptEvent([string]$Sid, $Data) {
+    # The Copilot runtime marks a hook that fires inside a subagent with agentId (agent_id); the editor marker covers hosts that do not.
+    if ((Get-Field $Data @('agent_id', 'agentId')) -or (Use-SubagentPromptMarker $Sid)) {
         Write-Log $Sid 'UserPromptSubmit of a subagent: turn baseline kept'
         Write-HookOutput @{}; return
     }
@@ -428,6 +431,12 @@ function Invoke-SubagentStop([string]$Sid, $Data) {
     $agentId = Get-SafeId (Get-Field $Data @('agent_id', 'agentId')) 'writer'
     # The run this session started for this agent. A run of another session is never looked at.
     $run = @(Get-Runs "$Sid.$agentId.*.json") | Where-Object { $_.state -eq 'open' -and [string]$_.sessionId -ceq $Sid -and [string]$_.agentId -ceq $agentId } | Select-Object -First 1
+    # The documented camelCase subagentStart payload carries no agent id: its run is recorded as 'writer' and is the
+    # newest open Writer run of this same session.
+    if (-not $run -and $agentId -cne 'writer') {
+        $run = @(Get-Runs "$Sid.writer.*.json") | Where-Object { $_.state -eq 'open' -and [string]$_.sessionId -ceq $Sid -and [string]$_.agentId -ceq 'writer' } | Select-Object -First 1
+        if ($run) { $agentId = 'writer' }
+    }
     if (-not $run) { Write-Log $Sid "SubagentStop writer agent=$agentId result=NO-REVIEW reason=start-not-seen"; Write-HookOutput @{}; return }
     $runId = [string]$run.runId
     $snap = Get-Snapshot
@@ -504,8 +513,9 @@ function Invoke-Hook([string]$Name) {
     # Field names only: prompts, arguments and results are never written anywhere.
     $agent = Get-Field $data @('agent_type', 'agentType', 'agent_name', 'agentName')
     Write-Log $sid ("event=$Name" + $(if ($agent) { " agent='$agent'" }) + " fields=$(@($data.PSObject.Properties.Name | Sort-Object) -join ',')")
+    foreach ($alias in $script:HookEventNames.Keys) { if ($Name -ceq $script:HookEventNames[$alias]) { $Name = $alias } }
     switch ($Name) {
-        'UserPromptSubmit' { Invoke-PromptEvent $sid }
+        'UserPromptSubmit' { Invoke-PromptEvent $sid $data }
         'Stop' { Invoke-StopEvent $sid $data }
         'SubagentStart' { Invoke-SubagentStart $sid $data }
         'SubagentStop' { Invoke-SubagentStop $sid $data }
@@ -521,9 +531,10 @@ function Get-HookProblems {
     $json = Read-JsonFile $config
     if (-not $json) { return , @("the hook configuration is missing or unreadable: .github/hooks/documentation-review.json") }
     if ($json.disableAllHooks -eq $true) { $problems += 'the hook configuration is disabled (disableAllHooks)' }
-    foreach ($e in 'UserPromptSubmit', 'SubagentStart', 'SubagentStop', 'Stop') {
-        $entries = @($json.hooks.$e)
-        if (-not ($entries | Where-Object { ("$($_.powershell) $($_.command) $($_.windows)") -match 'Doc-Review\.ps1' })) { $problems += "the hook configuration has no $e entry for Doc-Review.ps1" }
+    foreach ($alias in $script:HookEventNames.Keys) {
+        $e = $script:HookEventNames[$alias]
+        $entries = @($json.hooks.$e) + @($json.hooks.$alias)
+        if (-not ($entries | Where-Object { $_ -and ("$($_.powershell) $($_.command) $($_.windows)") -match 'Doc-Review\.ps1' })) { $problems += "the hook configuration has no $e entry for Doc-Review.ps1" }
     }
     foreach ($f in '.github\agents\communication-writer.agent.md', '.github\skills\product-communication\SKILL.md') {
         if (-not (Test-Path -LiteralPath (Join-Path $script:Root $f) -PathType Leaf)) { $problems += "missing: $($f.Replace('\', '/'))" }

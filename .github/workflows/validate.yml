@@ -1,13 +1,13 @@
-name: Validate installer manifest
+name: Validate installer
 
-# Runs the Pester suite that guards the embedded agent manifest and the
-# generated workspace structure. Triggers on every push and pull request so a
-# broken change is flagged (and, with branch protection, blocked from merge).
+# Runs the Pester suite that guards the embedded organization payload, the installer's provisioning,
+# migration, recovery and trust behaviour, and the documents. Triggers on every push and pull request so a
+# broken change is flagged (and, with branch protection, blocked from merge). Offline: no tenant, no sign-in.
 on:
   push:
     paths:
       - 'fabric-agentic-installer/**'
-      - 'schema/**'
+      - 'tools/**'
       - 'tests/**'
       - 'README.md'
       - 'CHANGELOG.md'
@@ -20,7 +20,7 @@ on:
   pull_request:
     paths:
       - 'fabric-agentic-installer/**'
-      - 'schema/**'
+      - 'tools/**'
       - 'tests/**'
       - 'README.md'
       - 'CHANGELOG.md'
@@ -39,6 +39,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # Full history: the upgrade tests provision the output of the actual v0.9.0 installer from its commit.
+          fetch-depth: 0
 
       - name: Install Pester v5
         shell: pwsh

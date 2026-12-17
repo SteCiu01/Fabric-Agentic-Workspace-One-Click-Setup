@@ -4,7 +4,7 @@
 # is accepted only while every skill path the agents pin still resolves; otherwise the
 # WHOLE catalog goes back to the commit it was on, or to the commit this kit release was
 # validated against. Covers the installer preflight (Invoke-SkillCatalogHold), the
-# Maintenance refresh (Invoke-VendorRefreshWithHold) and the emitted Skill-Compat.ps1.
+# Maintenance refresh (Invoke-VendorRefreshWithHold) and the shipped Skill-Compat.ps1 (an organization source).
 #
 # Throwaway local bare repositories stand in for the vendor catalogs -- no network.
 # Each rename/deletion/split case has a negative control: without the hold the same
@@ -17,13 +17,8 @@ BeforeAll {
     # Load the real installer code under test without running the installer.
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:Installer, [ref]$null, [ref]$null)
     $assignments = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Parent.Parent -eq $ast }, $false)
-    foreach ($name in 'bt', 'skillAliases') {
-        $a = @($assignments | Where-Object { $_.Left -is [System.Management.Automation.Language.VariableExpressionAst] -and $_.Left.VariablePath.UserPath -eq $name }) | Select-Object -First 1
-        $a | Should -Not -BeNullOrEmpty -Because "the installer must define `$$name"
-        Set-Variable -Scope Script -Name $name -Value (Invoke-Expression $a.Right.Extent.Text)
-    }
     foreach ($fnName in 'Get-GitProbe', 'Format-GitProbe', 'Update-VendorClone', 'Test-VendorCloneIdentity', 'Get-VendorCloneHead', 'Restore-VendorClone', 'Get-MissingSkillPins', 'Set-SkillCatalogState',
-                        'Invoke-VendorRefreshWithHold', 'Get-SkillContainerDirs', 'Get-UpstreamSkillIndex', 'Resolve-SkillPin', 'Resolve-KnowledgeRef', 'Get-UnresolvedSkillPins', 'Invoke-SkillCatalogHold') {
+                        'Invoke-VendorRefreshWithHold', 'Get-UnresolvedSkillPins', 'Invoke-SkillCatalogHold') {
         $fn = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $fnName }, $true) | Select-Object -First 1
         $fn | Should -Not -BeNullOrEmpty -Because "$fnName must exist in the installer"
         Invoke-Expression $fn.Extent.Text
@@ -67,12 +62,9 @@ BeforeAll {
         return [string](& git -C $S.Work rev-parse HEAD 2>$null)
     }
     function Get-CloneHead($S) { return [string](& git -C $S.Clone rev-parse HEAD 2>$null) }
-    function Set-ResolverScope($S) {
-        $script:rootPath = $S.Root
-        $script:upstreamSkillIndex = @(Get-UpstreamSkillIndex -RootPath $S.Root)
-        $script:UnresolvedKnowledgeRefs = [ordered]@{}
-        $script:AdvisoryKnowledgeRefs = [ordered]@{}
-    }
+    function Set-ResolverScope($S) { $script:rootPath = $S.Root }
+    # v0.10.0: the installer checks the critical pins only (skill folders and files outside a skill), by their original paths.
+    function Get-CriticalRefs([string[]]$Refs) { return @($Refs | ForEach-Object { if ($_ -match '^(.+?/skills/[^/]+)/.+$') { $Matches[1] } else { $_ } } | Sort-Object -Unique) }
     # The installer sequence: remember the commit, refresh to upstream, then the preflight.
     function Invoke-InstallerPreflight($S, [string]$Approved, [string[]]$Refs = $script:Refs, [switch]$Fresh) {
         $before = @{}
@@ -80,7 +72,7 @@ BeforeAll {
         Update-VendorClone $S.Clone $script:Catalog -ExpectedRemote $S.Upstream 6>$null
         Set-ResolverScope $S
         $catalogs = [ordered]@{ $script:Catalog = @{ remote = $S.Upstream; approved = $Approved } }
-        return (Invoke-SkillCatalogHold -RootPath $S.Root -Refs $Refs -Before $before -Catalogs $catalogs)
+        return (Invoke-SkillCatalogHold -RootPath $S.Root -Refs (Get-CriticalRefs $Refs) -Before $before -Catalogs $catalogs)
     }
     # The state file the installer writes next to the generated agents.
     function Set-TestPinState($S, [object[]]$Pins = $null) {
@@ -121,14 +113,12 @@ Describe 'Installer preflight accepts a compatible upstream (SK-02, SK-03)' {
         Test-Path -LiteralPath (Join-Path $s.Clone 'skills\gamma\SKILL.md') | Should -BeTrue -Because 'new upstream skills arrive without a hold'
     }
 
-    It 'takes upstream HEAD when only a reference file inside a pinned skill moved, and points the agent at the skill' {
+    It 'takes upstream HEAD when only a reference file inside a pinned skill moved (an advisory pin)' {
         $s = New-CatalogScenario 'refmoved'
         $v2 = Publish-Upstream $s { param($w) New-Item -ItemType Directory -Path (Join-Path $w 'skills\beta\docs') | Out-Null; Move-Item -LiteralPath (Join-Path $w 'skills\beta\references\guide.md') -Destination (Join-Path $w 'skills\beta\docs\guide.md') }
         $r = Invoke-InstallerPreflight $s $s.V1
         $r[$script:Catalog].state | Should -Be 'upstream' -Because 'a reference file is advisory'
         Get-CloneHead $s | Should -Be $v2
-        Resolve-KnowledgeRef "$script:Catalog/skills/beta/references/guide.md" | Should -Match "^``$script:Catalog/skills/beta`` \*\(its reference file ``guide\.md`` is not at the pinned path"
-        @($script:UnresolvedKnowledgeRefs.Keys).Count | Should -Be 0
     }
 
     It 'reports a catalog that is not cloned as absent and does nothing' {
@@ -159,19 +149,15 @@ Describe 'Installer preflight holds an incompatible upstream at the last compati
         $e.checkedBy | Should -Be 'installer'
         Get-CloneHead $s | Should -Be $s.V1
         @(& git -C $s.Clone status --porcelain 2>$null) | Should -BeNullOrEmpty -Because 'the clone is exactly one commit, not a mix'
-        @(Get-UnresolvedSkillPins $script:Refs) | Should -BeNullOrEmpty
-        foreach ($ref in $script:Refs) { Resolve-KnowledgeRef $ref | Should -BeExactly "``$ref``" -Because 'the agents get the same references as before, with no marker' }
+        @(Get-UnresolvedSkillPins -Root $s.Root -Refs (Get-CriticalRefs $script:Refs)) | Should -BeNullOrEmpty
     }
 
-    It 'NEGATIVE CONTROL: without the hold, the same rename leaves an unresolved reference and no guessed substitute' {
+    It 'NEGATIVE CONTROL: without the hold, the same rename leaves an unresolved pinned path' {
         $s = New-CatalogScenario 'nohold'
         $null = Publish-Upstream $s { param($w) Rename-Item -LiteralPath (Join-Path $w 'skills\alpha') -NewName 'alpha-renamed' }
         Update-VendorClone $s.Clone $script:Catalog -ExpectedRemote $s.Upstream 6>$null
         Set-ResolverScope $s
-        @(Get-UnresolvedSkillPins $script:Refs) | Should -Be @("$script:Catalog/skills/alpha")
-        $r = Resolve-KnowledgeRef "$script:Catalog/skills/alpha"
-        $r | Should -Match 'not present at install time - not resolved; never substitute'
-        $r | Should -Not -Match 'alpha-renamed'
+        @(Get-UnresolvedSkillPins -Root $s.Root -Refs (Get-CriticalRefs $script:Refs)) | Should -Be @("$script:Catalog/skills/alpha")
     }
 
     It 'holds the whole catalog: skills added by the rejected commit are not kept' {
@@ -204,7 +190,7 @@ Describe 'Installer preflight holds an incompatible upstream at the last compati
         $r[$script:Catalog].state | Should -Be 'held'
         $r[$script:Catalog].commit | Should -Be $v2
         Get-CloneHead $s | Should -Be $v2
-        @(Get-UnresolvedSkillPins $refs) | Should -BeNullOrEmpty
+        @(Get-UnresolvedSkillPins -Root $s.Root -Refs (Get-CriticalRefs $refs)) | Should -BeNullOrEmpty
     }
 
     It 'reports incompatible and stays on upstream when no known commit satisfies the pins' {
@@ -215,8 +201,6 @@ Describe 'Installer preflight holds an incompatible upstream at the last compati
         $r[$script:Catalog].state | Should -Be 'incompatible'
         $r[$script:Catalog].commit | Should -Be $v2
         Get-CloneHead $s | Should -Be $v2 -Because 'a failed search must not leave the clone on an arbitrary older commit'
-        Resolve-KnowledgeRef "$script:Catalog/skills/never-existed" | Should -Match 'not resolved; never substitute' -Because 'the agent is told, and continues with its other skills'
-        Resolve-KnowledgeRef "$script:Catalog/skills/alpha" | Should -BeExactly "``$script:Catalog/skills/alpha``"
     }
 
     It 'reports incompatible when the approved commit is not in the clone' {
@@ -243,7 +227,6 @@ Describe 'The hold never acts on anything but the vendor clone' {
         Add-SkillFile $outer "$script:Catalog\skills\beta\SKILL.md"
         [IO.File]::WriteAllText((Join-Path $outer 'uncommitted.txt'), 'in progress')
         $script:rootPath = $outer
-        $script:upstreamSkillIndex = @(Get-UpstreamSkillIndex -RootPath $outer)
         $r = Invoke-SkillCatalogHold -RootPath $outer -Refs $script:Refs -Before @{ $script:Catalog = $s.V1 } -Catalogs ([ordered]@{ $script:Catalog = @{ remote = $s.Upstream; approved = $s.V1 } })
         $r[$script:Catalog].state | Should -Be 'unmanaged'
         [string](& git -C $outer rev-parse HEAD 2>$null) | Should -Be $outerHead -Because 'the outer repository must never be reset'
@@ -401,7 +384,7 @@ Describe 'Maintenance refresh applies the same rule against the recorded paths (
     }
 }
 
-Describe 'Emitted Skill-Compat.ps1 is the installer''s own code and runs on its own' {
+Describe 'The shipped Skill-Compat.ps1 (an organization source) carries the installer''s vendor code and runs on its own' {
 
     BeforeAll {
         # A generated workspace whose Microsoft catalog is a real (local) Git repository.
@@ -438,7 +421,7 @@ Invoke-VendorRefreshWithHold $Root 'skills-for-fabric' | ConvertTo-Json -Depth 4
         }
     }
 
-    It 'the installer emits the helper and records the pinned paths of the generated agents' {
+    It 'the installer writes the helper and records the vendor paths the generated agents read' {
         $script:E2EEmitExit | Should -Be 0 -Because $script:E2EEmitOut
         Test-Path -LiteralPath $script:Helper | Should -BeTrue
         $script:E2EState | Should -Not -BeNullOrEmpty
@@ -466,11 +449,11 @@ Invoke-VendorRefreshWithHold $Root 'skills-for-fabric' | ConvertTo-Json -Depth 4
             if (-not $f -or -not $f.Body.EndBlock) { return $null }
             return ((@($f.Body.EndBlock.Statements | ForEach-Object { $_.Extent.Text }) -join "`n") -replace '\s+', ' ').Trim()
         }
-        foreach ($fnName in 'ConvertFrom-JsonLenient', 'Find-JsonObjectEnd', 'Find-LineCommentStart', 'Add-JsonMemberBeforeClose', 'Update-UserSettingsInPlace', 'Get-GitProbe', 'Format-GitProbe', 'Update-VendorClone',
+        foreach ($fnName in 'Get-GitProbe', 'Format-GitProbe', 'Update-VendorClone',
                             'Test-VendorCloneIdentity', 'Get-VendorCloneHead', 'Restore-VendorClone', 'Get-MissingSkillPins', 'Set-SkillCatalogState', 'Invoke-VendorRefreshWithHold') {
             $mine = & $statementsOf $helperAst $fnName
             $mine | Should -Not -BeNullOrEmpty -Because "$fnName must be shipped in the helper"
-            $mine | Should -BeExactly (& $statementsOf $installerAst $fnName) -Because "$fnName must be the installer's code, not a copy that can drift"
+            $mine | Should -BeExactly (& $statementsOf $installerAst $fnName) -Because "$fnName in the organization's helper and in the installer must not drift apart"
         }
         $probe = Join-Path $script:Base 'e2e-probe.ps1'
         [IO.File]::WriteAllText($probe, "`$root = 'keep-root'; `$ErrorActionPreference = 'Stop'`n. '$($script:Helper)'`n`"root=`$root eap=`$ErrorActionPreference catalogs=`$(@(`$vendorCatalogs.Keys) -join ',') fn=`$([bool](Get-Command Invoke-VendorRefreshWithHold -ErrorAction SilentlyContinue))`"`n", $script:Utf8)

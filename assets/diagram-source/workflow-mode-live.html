@@ -31,8 +31,8 @@
   <div class="mlogo"><img src="copilot-icon.png" alt="" onerror="this.parentNode.className += ' no-icon'; this.remove();"><svg class="ic"><use href="#i-agent"/></svg></div>
   <div class="who"><div class="mname">VS Code agents</div><div class="msub">Live, in-workspace read and write</div></div>
   <div class="tools grid" style="--cols:2">
-    <div class="chip"><b>Fabric MCP server</b><span>REST operations</span></div>
-    <div class="chip"><b>Power BI modeling MCP</b><span>XMLA + DAX EVALUATE</span></div>
+    <div class="chip"><b>Fabric MCP server</b><span>Items, OneLake, item definitions</span></div>
+    <div class="chip"><b>Power BI modeling MCP</b><span>XMLA + DAX EVALUATE, named connection</span></div>
     <div class="chip"><b>fab CLI</b><span>Fabric control plane</span></div>
     <div class="chip"><b>az CLI</b><span>Azure + SQL (TDS)</span></div>
   </div>
@@ -43,7 +43,7 @@
     <div class="vflow" style="color:var(--blue)"><svg viewBox="0 0 12 46"><path d="M6 1v43"/><path d="M2 40l4 4.5 4-4.5"/></svg>write</div>
     <div class="vflow" style="color:var(--green)"><svg viewBox="0 0 12 46"><path d="M6 45V2" stroke-dasharray="4 3"/><path d="M2 6l4-4.5 4 4.5"/></svg>read</div>
   </div>
-  <div class="hint">Toolset: Fabric MCP server + Power BI modeling MCP + fab CLI + az CLI.</div>
+  <div class="hint">Reads run inside each agent's grants. A live write that needs approval waits for your APPROVE FAW-&lt;n&gt;.</div>
 </div>
 
 <section class="flow">
@@ -100,11 +100,12 @@
   <div class="card panel">
     <h3><svg class="ic"><use href="#i-info"/></svg>How it works: live editing and analysis in the workspace</h3>
     <ol class="steps">
-      <li>Agents <b>connect</b> to the running DEV workspace through the Fabric MCP server and the Power BI modeling MCP.</li>
+      <li>The root agent <b>connects</b> the Power BI modeling MCP to the exact model and passes the connection name down; the Fabric MCP servers load from the extension and <b>.mcp.json</b> once the Copilot runtime trusts the workspace root.</li>
       <li><b>Read</b> metadata, list items, run DAX (EVALUATE) on live models and SQL on Lakehouse or SQL endpoints.</li>
-      <li><b>Edit or create</b> items through REST updateDefinition and other APIs, without pulling files locally.</li>
+      <li><b>Edit or create</b> items through REST updateDefinition and other APIs, without pulling files locally. A write that needs approval returns NEEDS APPROVAL first.</li>
       <li><b>Test</b> in the portal, then commit the workspace state to Azure DevOps (revert if needed).</li>
     </ol>
+    <div class="note"><b>One approval, one operation.</b> APPROVE FAW-&lt;n&gt; covers exactly the requested operation and target; a Power BI approval is bound to the model of its named connection. A provider's own consent prompt stays separate.</div>
     <div class="note"><b>Shared safety anchor.</b> Live edits still follow the same review and promotion path: commit the validated DEV state, then promote by pull request.</div>
   </div>
   <div class="card panel best">
@@ -115,7 +116,7 @@
       <li>Investigative analysis</li>
       <li>Reading real deployed values: GUIDs, endpoints, data</li>
     </ul>
-    <div class="needs"><b>Needs:</b> Fabric MCP server, Power BI modeling MCP, fab CLI, az CLI.<i>Optional tools: mode A works without them.</i></div>
+    <div class="needs"><b>Needs:</b> Fabric MCP server, Power BI modeling MCP, fab CLI, az CLI, and folder trust for the workspace root.<i>Optional tools: mode A works without them.</i></div>
   </div>
 </section>
 <!-- The renderer reads data-h to size the screenshot to the full page height. -->

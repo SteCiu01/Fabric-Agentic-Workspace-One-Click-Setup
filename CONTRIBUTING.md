@@ -35,7 +35,7 @@ Small tweaks are as welcome as new agent workflows or specialist agents.
    installer files in `fabric-agentic-installer/`. Keep each commit to one
    change.
 4. **Test your changes**:
-   - Run the Pester suite: double-click `tests/Run-Tests.bat`.
+   - Run the Pester suite ([Running the tests](#running-the-tests)).
      [tests/README.md](tests/README.md) covers focused runs, prerequisites
      and how to add a regression test.
    - Run the installer on a clean folder to check that setup works end to
@@ -43,11 +43,9 @@ Small tweaks are as welcome as new agent workflows or specialist agents.
      in PowerShell.
    - If you changed the PowerShell script, test under Windows PowerShell 5.1
      and, if you can, PowerShell 7 or later.
-   - If you changed an agent, install into a test folder and try the agent
-     in VS Code Copilot Chat.
-   - The PBIVIZ Git helper has a single source, the `$pbivizAlmScript`
-     heredoc inside the installer: change it there and add a test to
-     `tests/PBIVIZ.Alm.Tests.ps1` that fails without your change.
+   - Check an installed workspace with Installer Health:
+     `-VerifyRoot <workspace>`, and `-Full` to add the six organization
+     test suites.
 5. **Open a pull request** against `main`.
 
 ## Code style
@@ -56,14 +54,87 @@ Small tweaks are as welcome as new agent workflows or specialist agents.
   a comment where the logic is not obvious.
 - **Markdown**: ATX headings (`##`); lines under 80 characters where
   practical.
-- **Agent definitions**: the installer generates the `.agent.md` files, so
-  change an agent in `Setup-FabricAgenticWorkspace.ps1`, not in a generated
-  file: `$agentManifestJson` holds its identity, hierarchy and tools,
-  `$agentKnowledge` its skills and playbook. Follow the structure of the
-  existing entries and keep instructions explicit. `-EmitAgentsTo <dir>`
-  writes the generated files without installing anything. A change to an
-  agent's identity or tools also needs the baseline fixture updated (see
-  [tests/README.md](tests/README.md)).
+- **Agents, house skills and agent docs** are not authored in this
+  repository: see [The organization payload](#the-organization-payload).
+
+## The organization payload
+
+The agent organization (`.github/agent-org/`, the house skills in
+`.github/skills/`, `.github/agent-docs/`, `AGENTS.md`,
+`.github/copilot-instructions.md`, the organization's `.gitignore` and
+`.gitattributes`) is authored and qualified in its own organization source
+repository. The installer embeds one qualified commit of it as the generated
+`#region ORG PAYLOAD` of `Setup-FabricAgenticWorkspace.ps1`; the installer
+logic follows `#endregion ORG PAYLOAD`. The 54 agents are not embedded: setup
+generates them on each machine from the payload.
+
+- **Never edit the payload region by hand**, and never edit a generated
+  `.agent.md` file. Change the organization source, qualify and commit it
+  there, then embed that commit.
+- **Embed a commit** from a maintainer machine:
+  ```
+  powershell -NoProfile -ExecutionPolicy RemoteSigned -File tools/Sync-OrganizationPayload.ps1 -Source <organization repo> -Commit <sha> -TransferManifest <file> -VerifyGeneration
+  ```
+  Optional: `-CapabilityRegister <file>` and the `-Expect...` identities the
+  commit must reproduce (`-ExpectFingerprintV3`, `-ExpectSkillsetV3`,
+  `-ExpectConfiguration`, `-ExpectContract`, `-ExpectAgents`,
+  `-ExpectCapabilities`); a mismatch stops the sync. The tool reads committed
+  blobs only, never a working tree. Every file must be in the transfer manifest
+  of that commit, inside the allowlist and clean in the hygiene scan. Add
+  `-PrivateTerm <word>[,<word>]` for extra words that must not reach a
+  distributed file, such as the names of private workspaces: give them at run
+  time on your machine and never store them in this repository. The tool
+  replaces only the payload region and writes `tools/payload-manifest.json`.
+  `-VerifyGeneration` regenerates the agents from the payload in a sandbox and
+  compares them byte for byte with the agents committed at that commit.
+- **Check for drift** with the same arguments plus `-Check`: it recomputes
+  everything, compares it with the installer region and the payload manifest,
+  and writes nothing. Exit code 0 means no drift, 1 drift or a failed
+  verification, 2 an input error.
+- `tests/Payload.Tests.ps1` checks the embedded region against
+  `tools/payload-manifest.json`, so a hand edit fails CI.
+- The PBIVIZ Git helper (`.github/agent-docs/Pbiviz-Alm.ps1`) is a payload
+  file: change it in the organization source and add a test to
+  `tests/PBIVIZ.Alm.Tests.ps1` that fails without your change.
+- `-EmitAgentsTo <dir>` provisions the payload into a folder without
+  questions, so you can read the generated agents without installing.
+
+## Line endings
+
+`.gitattributes` stores text with LF on every machine, independently of
+`core.autocrlf`, so committed bytes, checked-out bytes and the hashes the tests
+compare are identical. `*.bat` and `*.cmd` files use CRLF. The distributed
+launcher (`fabric-agentic-installer/*.bat`) is marked `-text` and committed as
+CRLF bytes, so a raw download keeps CRLF. Binary types (`*.png`, `*.pbiviz`,
+...) are marked binary.
+
+## Running the tests
+
+Locally, run one test file per Windows PowerShell 5.1 process:
+
+```
+powershell -NoProfile -ExecutionPolicy Bypass -Command "Import-Module Pester; Invoke-Pester -Path '.\tests\Payload.Tests.ps1' -Output Detailed"
+```
+
+Or run the whole folder in PowerShell 7 with Pester 5.5 or later, as CI does.
+CI checks out the full Git history: the upgrade tests in
+`tests/Lifecycle.Tests.ps1` provision the output of the v0.9.0 installer from
+its commit. Details: [tests/README.md](tests/README.md).
+
+## Regenerating the diagrams
+
+The README images are rendered from editable HTML with a locally installed
+Microsoft Edge or Google Chrome in headless mode; nothing is installed or
+downloaded.
+
+```
+powershell -NoProfile -ExecutionPolicy RemoteSigned -File assets/diagram-source/Render-Diagrams.ps1 [-Name <diagram>] [-OutDir <folder>] [-Browser <path>] [-CopilotIcon <png>]
+powershell -NoProfile -ExecutionPolicy RemoteSigned -File assets/agent-organisation-source/Render-AgentOrganisation.ps1 [-OutFile <png>] [-Browser <path>] [-CopilotIcon <png>]
+```
+
+`Render-Diagrams.ps1` renders every `*.html` in `assets/diagram-source/` (six
+diagrams) unless `-Name` picks some. Check the numbers and labels of a
+regenerated image against the source, and update its alt text in the README.
 
 ## Commit messages
 
@@ -110,17 +181,19 @@ catalogue is taken; an incompatible one is held at the last compatible commit).
 What a review changes, and where:
 
 1. Read what moved upstream (new, renamed, removed or split skills; new capabilities worth
-   pinning). In an installed workspace, **070 - Capability Maintenance Team Lead** can list held
-   catalogues and unresolved or newly available skills.
-2. In `fabric-agentic-installer/Setup-FabricAgenticWorkspace.ps1`: update pins in the agent
-   knowledge catalogue, add a verified rename to `$skillAliases` (never a guess, never across
-   providers), and move `approved` in `$vendorCatalogs` to the commits you validated.
-3. Refresh `tests/fixtures/skill-catalog.snapshot.json` from a workspace whose clones are at those
-   commits, and `tests/fixtures/agent-baseline.json` only if an agent's identity, tools or the
-   PBIVIZ team changed on purpose (see [tests/README.md](tests/README.md)).
-4. Run `tests/SkillMap.Tests.ps1` (with `FABRIC_AGENTIC_CATALOG_ROOT` set to that workspace) and
-   `tests/SkillCompat.Tests.ps1`, then the whole suite.
-5. Date-stamped product facts inside the house skills (`fabric-pipelines`,
+   listing for a role). In an installed workspace, **070 - Capability Maintenance Team Lead**
+   can list held catalogues and unresolved or newly available skills.
+2. The vendor skill paths each agent reads belong to the organization (`organization.json`,
+   `skills.vendor` per agent). Change them in the organization source, qualify the change and
+   embed the new commit ([The organization payload](#the-organization-payload)). Follow only a
+   verified rename, never a guess and never across providers.
+3. Move `approved` in `$vendorCatalogs`, at the top of the installer, to the commits you
+   validated; the organization's `Skill-Compat.ps1` carries the same table and changes in the
+   organization source.
+4. Refresh `tests/fixtures/skill-catalog.snapshot.json` from a workspace whose clones are at
+   those commits.
+5. Run `tests/SkillCompat.Tests.ps1` and `tests/VendorClone.Tests.ps1`, then the whole suite.
+6. Date-stamped product facts inside the house skills (`fabric-pipelines`,
    `fabric-cli-policy`, `fabric-ai-readiness`) are re-read against Microsoft Learn in the same
    review; change the date only when the text was actually re-checked.
 
@@ -145,12 +218,18 @@ source when you work with a coding agent. The installer ships none of it.
   continue, but cannot make it delegate. The hook needs Windows PowerShell and
   does nothing on other systems.
 
+The hook file uses the documented Copilot hook format: `version: 1`, camelCase
+events (`userPromptSubmitted`, `subagentStart`, `subagentStop`, `agentStop`),
+each a `command` entry with a `powershell` command, a no-op `bash` command and
+`timeoutSec`. The commands use `-ExecutionPolicy RemoteSigned`, as do the
+commands below.
+
 **What a review covers.** A review is stale as soon as one of these files
-differs from what was reviewed (a file added to or removed from the three
+differs from what was reviewed (a file added to or removed from the watched
 folders counts), and valid again when the reviewed content is restored:
 
-- everything under `fabric-agentic-installer/`, `schema/` and `assets/` (the
-  images)
+- everything under `fabric-agentic-installer/`, `tools/` (the maintainer
+  tools) and `assets/` (the images)
 - the Writer's five documents and the four policy and legal documents
 - the review controls: the Writer agent file, the `product-communication`
   skill, `Doc-Review.ps1`, `documentation-review.json` and
@@ -161,7 +240,7 @@ folders counts), and valid again when the reviewed content is restored:
 - When a Writer run starts, the hook gives it a run id. The Writer records its
   verdict with that id, as its last action:
   ```
-  powershell -NoProfile -ExecutionPolicy Bypass -File .github/hooks/Doc-Review.ps1 -Attest -Run <run id> -Verdict complete -Summary "<one sentence>"
+  powershell -NoProfile -ExecutionPolicy RemoteSigned -File .github/hooks/Doc-Review.ps1 -Attest -Run <run id> -Verdict complete -Summary "<one sentence>"
   ```
   Use `-Verdict incomplete` when the review could not be finished. A verdict
   without a run id, with an unknown id or for a closed run is refused, so
@@ -179,7 +258,7 @@ For a change nobody can observe (refactoring, comments), the agent can record
 that instead, with the session id printed in the end-of-task request:
 
 ```
-powershell -NoProfile -ExecutionPolicy Bypass -File .github/hooks/Doc-Review.ps1 -NoImpact -Session <session id> -Reason "<one sentence>"
+powershell -NoProfile -ExecutionPolicy RemoteSigned -File .github/hooks/Doc-Review.ps1 -NoImpact -Session <session id> -Reason "<one sentence>"
 ```
 
 This quiets that session only and is never a review: the gate still needs one.
@@ -195,7 +274,7 @@ of the text the owner approved (UTF-8, LF line ends). After the owner decided
 on a change, record the decision from the repository root:
 
 ```
-powershell -NoProfile -ExecutionPolicy Bypass -File .github/hooks/Doc-Review.ps1 -ApprovePolicy -File <document> -ApprovedBy "<who decided>" -Reason "<the decision>"
+powershell -NoProfile -ExecutionPolicy RemoteSigned -File .github/hooks/Doc-Review.ps1 -ApprovePolicy -File <document> -ApprovedBy "<who decided>" -Reason "<the decision>"
 ```
 
 The approval covers that exact text only, so a later edit needs its own.
@@ -205,7 +284,7 @@ approvals file.
 **Release gate.** Before a release, run the gate from the repository root:
 
 ```
-powershell -NoProfile -ExecutionPolicy Bypass -File .github/hooks/Doc-Review.ps1 -Gate
+powershell -NoProfile -ExecutionPolicy RemoteSigned -File .github/hooks/Doc-Review.ps1 -Gate
 ```
 
 It looks at the files only, whichever session reviewed them. It prints

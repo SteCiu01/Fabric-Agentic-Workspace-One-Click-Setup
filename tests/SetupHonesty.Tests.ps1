@@ -50,11 +50,9 @@ BeforeAll {
         }
     }
 
-    # The PBIVIZ helper, from its single source.
-    $m = [regex]::Match($script:Raw, "(?s)\`$pbivizAlmScript = @'\r?\n(.*?)\r?\n'@")
-    $m.Success | Should -BeTrue
+    # The PBIVIZ helper, from the organization payload (the installer dot-sources the same text).
     $helperFile = Join-Path $script:Base 'Pbiviz-Alm.ps1'
-    [IO.File]::WriteAllText($helperFile, $m.Groups[1].Value, $script:Utf8)
+    [IO.File]::WriteAllText($helperFile, (Get-OrgPayloadFileText '.github/agent-docs/Pbiviz-Alm.ps1'), $script:Utf8)
     . $helperFile
 }
 
@@ -214,21 +212,6 @@ Describe 'Vendor refresh: a clone Git refuses is kept, not called a stray folder
             $step5 | Should -Match ("if \(\`$vendorSynced\['$name'\] -and \(Test-Path ")
         }
         @([regex]::Matches($step5, 'LastWriteTime = Get-Date')).Count | Should -Be 2
-    }
-
-    It 'the session status and the maintenance command name a blocked catalogue' {
-        $script:Raw | Should -Match ([regex]::Escape("elseif (`$c.Value.state -eq 'blocked') { `$blockedCatalogs += "))
-        $script:Raw | Should -Match ([regex]::Escape('Not refreshed, Git could not open the clone:'))
-        $script:Raw | Should -Match ([regex]::Escape("'blocked'      { `"`${catalog}: not refreshed - "))
-        $script:Raw | Should -Match "'Get-GitProbe', 'Format-GitProbe',"
-    }
-
-    It 'the agent that runs the refresh is told about the "not refreshed" line' {
-        # Every outcome word the maintenance command can print must be in the playbook of the agent that reports it.
-        $playbook = [regex]::Match($script:Raw, "(?m)^\s+playbook = @\('Refresh the two vendor catalogs.*$").Value
-        $playbook | Should -Not -BeNullOrEmpty
-        foreach ($word in 'refreshed', 'current', 'held', 'incompatible', 'not refreshed', 'skipped') { $playbook | Should -Match ('`' + $word + '`') -Because "the helper can print '$word'" }
-        $playbook | Should -Match 'do not move or re-clone the folder'
     }
 }
 

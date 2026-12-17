@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<!--
+  Source of assets/adaptive-orchestration-governance.png (README, agent organisation section). Render it with Render-Diagrams.ps1; see README.md.
+  The routes mirror .github/agent-org/policy/route-policy.json (R-DIRECT, R-FAST, R-TEAM, R-TEAM-OWN, R-CROSS, R-DESIGN, R-QA, R-ESCALATE)
+  and the approval rules mirror .github/agent-docs/working-flow-reference.md. No third-party logo is stored here.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Adaptive orchestration and governance</title>
+<link rel="stylesheet" href="diagram.css">
+<style>
+  .start { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px; }
+  .start .card { padding: 12px 16px 13px; font-size: 13.5px; line-height: 1.4; color: var(--ink2); }
+  .start .card b { display: block; color: var(--ink); font-size: 14.5px; font-weight: 600; margin-bottom: 2px; }
+  .routes { border-radius: 14px; background: var(--panel); border: 1px solid var(--panel-b); padding: 14px 16px 16px; }
+  .routes .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 11px; }
+  .route { position: relative; padding: 13px 14px 12px 15px; overflow: hidden; }
+  .route::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 4px; background: var(--c); }
+  .route .rt { font-size: 11.5px; font-weight: 700; letter-spacing: .07em; color: var(--c); }
+  .route .rp { margin-top: 4px; font-size: 14.5px; font-weight: 600; line-height: 1.3; }
+  .route .rp i { font-style: normal; color: var(--ink3); font-weight: 400; padding: 0 4px; }
+  .route .rw { margin-top: 5px; font-size: 12.5px; line-height: 1.4; color: var(--ink3); }
+  .rules { margin-top: 11px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .rules div { font-size: 12.5px; line-height: 1.4; color: var(--ink2); padding-left: 12px; border-left: 3px solid var(--panel-b); }
+  .rules b { color: var(--ink); font-weight: 600; }
+  .gov { margin-top: 16px; }
+  .gov .eyebrow { margin-bottom: 9px; }
+  .gov .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .g { padding: 13px 15px 13px; }
+  .g h4 { display: flex; align-items: center; gap: 8px; font-size: 14.5px; font-weight: 600; }
+  .g h4 svg.ic { color: var(--teal); width: 18px; height: 18px; }
+  .g p { margin-top: 5px; font-size: 12.5px; line-height: 1.45; color: var(--ink2); }
+  .g code { font-family: "Cascadia Mono", Consolas, monospace; font-size: 11.5px; background: var(--teal-soft); color: var(--teal); border-radius: 4px; padding: 0 4px; }
+  .limit { margin-top: 14px; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.4l6.6 2.6v5.3c0 4.1-2.8 7.4-6.6 8.9-3.8-1.5-6.6-4.8-6.6-8.9V6z"/><path d="M9.2 12l2 2 3.8-4.1"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.2"/><path d="M8.6 12.2l2.3 2.3 4.5-4.7"/></symbol>
+    <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="14" r="3.6"/><path d="M10.6 11.4L19 3"/><path d="M15.5 6.5l2 2"/><path d="M13.5 8.5l1.6 1.6"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5.5" y="10.5" width="13" height="9" rx="2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.8 7.2a1.6 1.6 0 0 1 1.6-1.6h4l1.8 2h7.4a1.6 1.6 0 0 1 1.6 1.6v8.2a1.6 1.6 0 0 1-1.6 1.6H5.4a1.6 1.6 0 0 1-1.6-1.6z"/><path d="M9.3 13.3l1.8 1.8 3.6-3.7"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19 8.5A7.5 7.5 0 0 0 5.6 7"/><path d="M5 4v3.6h3.6"/><path d="M5 15.5A7.5 7.5 0 0 0 18.4 17"/><path d="M19 20v-3.6h-3.6"/></symbol>
+  </defs>
+</svg>
+
+<header class="head">
+  <div class="eyebrow">Fabric Agentic Workspace</div>
+  <h1 class="title">Adaptive orchestration and governance</h1>
+  <p class="sub">The selected root picks the shortest safe route for each task; governance checks every step.</p>
+</header>
+
+<section class="start">
+  <div class="card"><b>You start a session at the workspace root</b>Copilot runtime in VS Code, Folder isolation. Select 000 &ndash; Fabric Workspace Master, or a Team Lead or executive for its own scope.</div>
+  <div class="card"><b>The root stays accountable</b>It answers, plans or dispatches. One writer per artifact; workers never delegate and return their result to whoever dispatched them.</div>
+</section>
+
+<section class="routes">
+  <div class="eyebrow">Routes, chosen per task</div>
+  <div class="grid3">
+    <div class="card route" style="--c:var(--teal)"><div class="rt">DIRECT</div><div class="rp">Master answers</div><div class="rw">Questions, planning, status, routing. Nothing changes.</div></div>
+    <div class="card route" style="--c:var(--green)"><div class="rt">FAST PATH</div><div class="rp">Master <i>&rarr;</i> specialist</div><div class="rw">Clear owner, bounded risk, objective acceptance, no pending approval or design gate.</div></div>
+    <div class="card route" style="--c:var(--blue)"><div class="rt">TEAM</div><div class="rp">Master <i>&rarr;</i> Team Lead <i>&rarr;</i> its specialists</div><div class="rw">Several specialists of one domain, shared or dependent artifacts.</div></div>
+    <div class="card route" style="--c:var(--purple)"><div class="rt">CROSS-TEAM</div><div class="rp">Team Lead <i>&rarr;</i> another team&rsquo;s specialist</div><div class="rw">A bounded deliverable with named ownership; the requesting Lead stays accountable.</div></div>
+    <div class="card route" style="--c:var(--amber)"><div class="rt">DESIGNED</div><div class="rp">Master or Lead <i>&rarr;</i> Solution Architect</div><div class="rw">High complexity or risk, cross-domain or shared infrastructure. The Architect plans; it does not write.</div></div>
+    <div class="card route" style="--c:var(--orange)"><div class="rt">QA</div><div class="rp">Master or Lead <i>&rarr;</i> Integration QA</div><div class="rw">When risk, complexity or integration justify it; required for significant security, governance, release or data-integrity risk.</div></div>
+  </div>
+  <div class="rules">
+    <div><b>Bounded delegation.</b> At most three levels deep and three parallel children.</div>
+    <div><b>Exact tools.</b> Each agent holds only its granted tools; a worker without the agent tool cannot delegate.</div>
+    <div><b>Model per role.</b> The model class follows the task; critical work is never downgraded.</div>
+  </div>
+</section>
+
+<section class="gov">
+  <div class="eyebrow">Governance and authorization</div>
+  <div class="grid3">
+    <div class="card g"><h4><svg class="ic"><use href="#i-shield"/></svg>Governance hook</h4><p>Enforce mode checks the selected root, routes, protected paths and Lead writes, and holds operations that need approval. The default agent is blocked outside an engineering window.</p></div>
+    <div class="card g"><h4><svg class="ic"><use href="#i-check"/></svg>Approval on demand</h4><p>An operation that needs approval returns NEEDS APPROVAL. The root finishes the rest, then asks once; you reply <code>APPROVE FAW-&lt;n&gt;</code> for exactly that operation and target.</p></div>
+    <div class="card g"><h4><svg class="ic"><use href="#i-key"/></svg>Advance authorization (optional)</h4><p>An OWNER AUTHORIZATION block names one workspace and folder, the actions and an expiry. It covers only items the run creates there; <code>REVOKE</code> ends it.</p></div>
+    <div class="card g"><h4><svg class="ic"><use href="#i-lock"/></svg>Power BI and provider consent</h4><p>A Power BI approval is bound to the model its named connection holds. A provider&rsquo;s own consent prompt stays separate and is never answered for you.</p></div>
+    <div class="card g"><h4><svg class="ic"><use href="#i-folder"/></svg>Folder trust</h4><p>The Copilot runtime loads <code>.mcp.json</code> only for a trusted folder. Setup offers to trust exactly the workspace root, only after you type YES.</p></div>
+    <div class="card g"><h4><svg class="ic"><use href="#i-refresh"/></svg>RECERTIFY</h4><p>On a Copilot runtime version that is not qualified, governance stays in enforce mode, and the status says RECERTIFY until that version is checked.</p></div>
+  </div>
+  <div class="note rule limit"><b>Defence in depth, not a security boundary.</b> A hook timeout fails open, and commands built at run time are not always recognised. Keep your own review of what agents change.</div>
+</section>
+<!-- The renderer reads data-h to size the screenshot to the full page height. -->
+<script>document.documentElement.setAttribute('data-h', Math.ceil(document.documentElement.getBoundingClientRect().height));</script>
+</body>
+</html>

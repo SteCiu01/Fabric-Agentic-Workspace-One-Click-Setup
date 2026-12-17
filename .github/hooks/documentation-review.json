@@ -1,36 +1,36 @@
 {
   "version": 1,
   "hooks": {
-    "UserPromptSubmit": [
+    "userPromptSubmitted": [
       {
         "type": "command",
-        "powershell": "powershell -NoProfile -ExecutionPolicy Bypass -File .github/hooks/Doc-Review.ps1 -HookEvent UserPromptSubmit",
+        "powershell": "powershell -NoProfile -ExecutionPolicy RemoteSigned -File .github/hooks/Doc-Review.ps1 -HookEvent userPromptSubmitted",
         "bash": "true",
-        "timeout": 30
+        "timeoutSec": 30
       }
     ],
-    "SubagentStart": [
+    "subagentStart": [
       {
         "type": "command",
-        "powershell": "powershell -NoProfile -ExecutionPolicy Bypass -File .github/hooks/Doc-Review.ps1 -HookEvent SubagentStart",
+        "powershell": "powershell -NoProfile -ExecutionPolicy RemoteSigned -File .github/hooks/Doc-Review.ps1 -HookEvent subagentStart",
         "bash": "true",
-        "timeout": 30
+        "timeoutSec": 30
       }
     ],
-    "SubagentStop": [
+    "subagentStop": [
       {
         "type": "command",
-        "powershell": "powershell -NoProfile -ExecutionPolicy Bypass -File .github/hooks/Doc-Review.ps1 -HookEvent SubagentStop",
+        "powershell": "powershell -NoProfile -ExecutionPolicy RemoteSigned -File .github/hooks/Doc-Review.ps1 -HookEvent subagentStop",
         "bash": "true",
-        "timeout": 30
+        "timeoutSec": 30
       }
     ],
-    "Stop": [
+    "agentStop": [
       {
         "type": "command",
-        "powershell": "powershell -NoProfile -ExecutionPolicy Bypass -File .github/hooks/Doc-Review.ps1 -HookEvent Stop",
+        "powershell": "powershell -NoProfile -ExecutionPolicy RemoteSigned -File .github/hooks/Doc-Review.ps1 -HookEvent agentStop",
         "bash": "true",
-        "timeout": 30
+        "timeoutSec": 30
       }
     ]
   }

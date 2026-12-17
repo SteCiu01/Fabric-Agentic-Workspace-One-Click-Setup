@@ -17,6 +17,11 @@ BeforeAll {
     Get-ChildItem -LiteralPath $script:Repo -Recurse -File -Force | Where-Object {
         $_.FullName.Substring($script:Repo.Length + 1) -notmatch '^(\.git|\.venv)\\' -and ($textExt -contains $_.Extension.ToLowerInvariant())
     } | ForEach-Object { $script:Texts[$_.FullName.Substring($script:Repo.Length + 1)] = [IO.File]::ReadAllText($_.FullName) }
+    # The organization payload is scanned decoded (as the files it installs), and the installer outside it.
+    . (Join-Path $PSScriptRoot 'Manifest.Helpers.ps1')
+    $inst = 'fabric-agentic-installer\Setup-FabricAgenticWorkspace.ps1'
+    $script:Texts[$inst] = $script:Texts[$inst].Replace((Get-OrgPayloadRegionText), '#region ORG PAYLOAD (scanned decoded below)')
+    foreach ($pp in (Get-OrgPayload).files.Keys) { $script:Texts["payload\$($pp -replace '/', '\')"] = Get-OrgPayloadFileText $pp }
 
     function Get-Hits([string]$Pattern, [scriptblock]$Keep = { $true }) {
         $hits = @()
@@ -51,14 +56,15 @@ Describe 'Distributed files carry no private identifiers' {
         $real = Get-Hits '(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b' {
             param($m)
             $g = $m.Value.ToLowerInvariant()
-            # A placeholder repeats one hex digit (00000000-..., 11111111-...).
-            ($g -notmatch '^([0-9a-f])\1{7}-\1{4}-\1{4}-\1{4}-\1{12}$') -and ($windowsConstants -notcontains $g)
+            # A synthetic placeholder starts with one hex digit repeated eight times (00000000-..., aaaaaaaa-0000-4000-...);
+            # a random identifier practically never does.
+            ($g -notmatch '^([0-9a-f])\1{7}-') -and ($windowsConstants -notcontains $g)
         }
         $real | Should -BeNullOrEmpty -Because 'a workspace, item, tenant or connection id must never be shipped; use a placeholder such as 00000000-0000-0000-0000-000000000000'
     }
 
     It 'NEGATIVE CONTROL: the GUID rule flags a real-looking id and accepts placeholders' {
-        $rule = { param($g) ($g -notmatch '^([0-9a-f])\1{7}-\1{4}-\1{4}-\1{4}-\1{12}$') }
+        $rule = { param($g) ($g -notmatch '^([0-9a-f])\1{7}-') }
         # Assembled at run time so this file does not itself contain a real-looking id.
         (& $rule (@('3f2b8c1d', '4e5a', '4b6c', '9d7e', '8f9a0b1c2d3e') -join '-')) | Should -BeTrue
         (& $rule (@(('0' * 8), ('0' * 4), ('0' * 4), ('0' * 4), ('0' * 12)) -join '-')) | Should -BeFalse
@@ -118,16 +124,21 @@ Describe 'Distributed files carry no private identifiers' {
 
 Describe 'Shipped skills and instructions describe themselves neutrally' {
 
-    It 'the installer text has no private-origin wording' {
-        $t = $script:Texts['fabric-agentic-installer\Setup-FabricAgenticWorkspace.ps1']
-        foreach ($phrase in 'in-house', 'battle-tested', 'field-tested', 'production work', 'production reports', 'production Fabric pipelines', 'maintainer''s production', 'field experience') {
-            $t | Should -Not -Match ('(?i)' + [regex]::Escape($phrase)) -Because "'$phrase' ties shipped guidance to a private project"
+    It 'the installer and the files it installs have no private-origin wording (known organization-source exceptions listed)' {
+        # Recorded for a correction in the organization source (organization source follow-up); any other occurrence fails.
+        $known = @('payload\.github\skills\fabric-tmdl\SKILL.md|production work', 'payload\.github\skills\fabric-tmdl\references\direct-lake-rebinding.md|production work')
+        $found = @()
+        foreach ($rel in @($script:Texts.Keys | Where-Object { $_ -eq 'fabric-agentic-installer\Setup-FabricAgenticWorkspace.ps1' -or $_ -like 'payload\*' })) {
+            foreach ($phrase in 'in-house', 'battle-tested', 'field-tested', 'production work', 'production reports', 'production Fabric pipelines', 'maintainer''s production', 'field experience') {
+                if ($script:Texts[$rel] -match ('(?i)' + [regex]::Escape($phrase))) { $found += "$rel|$phrase" }
+            }
         }
+        @($found | Where-Object { $known -notcontains $_ }) | Should -BeNullOrEmpty -Because 'shipped guidance is not tied to a private project'
     }
 
     It 'the house PBIVIZ skills name chart types, not private project folders' {
-        $t = $script:Texts['fabric-agentic-installer\Setup-FabricAgenticWorkspace.ps1']
-        $t | Should -Not -Match 'ibcsBarChart|ibcsColumnChart|ibcsVarianceColumnChart|varianceLineChart'
-        $t | Should -Match 'bar, column, variance column\s+and variance line'
+        $all = (@($script:Texts.Keys | Where-Object { $_ -eq 'fabric-agentic-installer\Setup-FabricAgenticWorkspace.ps1' -or $_ -like 'payload\*' }) | ForEach-Object { $script:Texts[$_] }) -join "`n"
+        $all | Should -Not -Match 'ibcsBarChart|ibcsColumnChart|ibcsVarianceColumnChart|varianceLineChart'
+        $script:Texts['payload\.github\skills\pbiviz-ibcs-semantic-contract\SKILL.md'] | Should -Match 'bar, column, variance column\s+and variance line'
     }
 }

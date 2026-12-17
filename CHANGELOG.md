@@ -5,6 +5,49 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.10.0]
+
+The organization now runs in the Copilot runtime in VS Code, generated on your machine from a qualified, commit-pinned source.
+
+**Upgrading:** Re-run the v0.10.0 setup on the same folder. If setup stops (exit code 3), resolve what it names: move foreign agent files, make `.mcp.json` or `.vscode/mcp.json` plain JSON, or rename a server entry that uses a managed name. Trust the workspace root when asked, quit VS Code completely once, then start a new Copilot session at the root with Folder isolation and select **000 - Fabric Workspace Master** or a Team Lead.
+
+### Added
+
+- Support for the Copilot runtime in VS Code with Folder isolation; qualified with Copilot runtime 1.0.73 and VS Code 1.131.0. Other runtime versions report **RECERTIFY**.
+- The organization is reproduced from an embedded payload pinned to one qualified commit and verified before anything is written; the 54 agents are generated on your machine and must pass the organization's validator.
+- Native MCP configuration in the workspace-root `.mcp.json`, with exact tool grants per agent: Microsoft Learn, a read-only Fabric MCP instance for the Team Leads and read-only specialists, and one `pbiviz-<key>` server per PBIVIZ project you list.
+- Copilot runtime folder trust onboarding: setup explains what will be trusted and starts the trust tool only on your Yes; the tool writes only after you type `YES`.
+- Governance hook in enforce mode: root identity, routes, protected paths, Lead write guard and authorization gate. It is defence in depth, not a security boundary.
+- Approval on demand: the root collects every operation that needs approval into one request; you answer `APPROVE FAW-<n>` or `REJECT FAW-<n>`. Literal `APPROVED:<ACTION>:<target>` tokens still work.
+- Optional `OWNER AUTHORIZATION` block for a campaign authorized in advance, limited to items the run creates in one container; `REVOKE <label>` or `REVOKE ALL` ends it.
+- Power BI approvals are bound to the model of the named connection. Fabric MCP's own consent prompts stay separate; a cancelled prompt returns `NEEDS APPROVAL`, never a route change.
+- Engineering windows (`Install-GovernanceHooks.ps1 -EngineeringHours <n>` or `-EngineeringSession`) for maintenance with the default agent.
+- Adaptive routes (DIRECT, FAST PATH, TEAM, CROSS-TEAM, DESIGNED, QA) with bounded delegation and a model class per role.
+- Installer Health with READY, READY AFTER RESTART, ACTION REQUIRED, RECERTIFY, READY WITH WARNING and NOT READY; `-VerifyRoot <workspace>` checks a workspace read-only, and `-Full` also runs the six organization test suites.
+- A backup of every file a run changes, `-Rollback <workspace>` (optionally `-BackupId <id>`) and `-Repair`; an interrupted run is completed by the next one. A backup set with a path outside the workspace is not applied at all.
+- Running setup again on a moved or copied workspace repairs it: the governance hook is rewritten for the new folder once the organization passes validation.
+- Setup preflight: stops with nothing changed (exit code 3) on foreign agent files, an `.mcp.json` or `.vscode/mcp.json` that is not plain JSON, or a user entry under a managed server name.
+
+### Changed
+
+- Steps 6–8 are now *Writing Organization Sources*, *Generating the Agent Organization* and *Configuration, Governance and Trust*. The Fabric IQ and Data Warehouse questions moved to Step 7 and write to `.mcp.json`.
+- VS Code 1.131.0 or later is required. Node.js is also used by the MCP launchers and the folder trust tool.
+- Organization tools run with `-ExecutionPolicy RemoteSigned`; only the `.bat` launcher starts setup with a one-process `Bypass`.
+- On upgrade, managed files you changed are replaced by the qualified version and your copy is kept as `<file>.user-<time>`. Only entries setup wrote move from `.vscode/mcp.json` to `.mcp.json`.
+- The installed manifest uses schema 2; Installer Health also reads a v0.9.0 manifest.
+- House skills load natively from `.github/skills/`; agents read the vendor catalogs by their original paths.
+- The default Copilot agent is blocked in the workspace outside an engineering window.
+- The organization's `.gitignore` rules now ignore whole `.pbi/` folders and `*.pbicache` files in the outer repository.
+
+### Removed
+
+- Support for the Legacy Local Harness, the earlier local Agent Mode of VS Code Chat.
+- The embedded agent manifest, `schema/agent-manifest.schema.json`, the v0.9.0 agent generator and knowledge catalog.
+- `guardrail-status.json` (deleted on upgrade when setup wrote it).
+- The `.vscode/mcp.json` writer, the user-settings offer and saved-workspace patching for `chat.agentSkillsLocations` and nested dispatch; values an earlier release wrote are kept and reported as unused.
+- Tool-set aliases and handoffs in agent files.
+- The Manifest, Hierarchy, Tools, Tools.LeastPrivilege, Generated and SkillMap test suites.
+
 ## [v0.9.0] - 2026-11-24
 
 Safer setup, controlled agent work, and clearer tool status.

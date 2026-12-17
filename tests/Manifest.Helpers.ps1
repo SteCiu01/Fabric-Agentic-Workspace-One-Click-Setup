@@ -1,6 +1,5 @@
-# Shared helper for the Pester suite.
-# Extracts the embedded $agentManifestJson here-string from the installer PS1
-# and returns it as an object, WITHOUT executing the installer.
+# Shared helpers for the Pester suite. Nothing here runs the installer unless a test asks for it
+# (Invoke-InstallerProvision, Invoke-InstallerPromptCheck).
 
 function Get-InstallerPath {
     $repoRoot = Split-Path -Parent $PSScriptRoot
@@ -11,27 +10,12 @@ function Get-InstallerPath {
     return $candidate
 }
 
-function Get-RawManifestJson {
-    $installer = Get-InstallerPath
-    $raw = Get-Content -LiteralPath $installer -Raw
-    $m = [regex]::Match($raw, "(?s)\`$agentManifestJson = @'\r?\n(.*?)\r?\n'@")
-    if (-not $m.Success) {
-        throw "Could not locate the embedded `$agentManifestJson here-string in the installer."
-    }
-    return $m.Groups[1].Value
-}
 
-function Get-AgentManifest {
-    return (Get-RawManifestJson | ConvertFrom-Json)
-}
 
-function Get-SchemaPath {
-    $repoRoot = Split-Path -Parent $PSScriptRoot
-    return (Join-Path $repoRoot 'schema\agent-manifest.schema.json')
-}
 
-# The complete set of capability tokens the workspace understands.
-$script:AllowedTools = @('agent', 'read', 'search', 'execute', 'edit')
+
+
+
 
 # Upstream skill catalog snapshot: folder names and pinned paths recorded from the real
 # vendor clones. It holds identifiers only - no upstream skill text is copied.
@@ -74,44 +58,7 @@ function New-SkillCatalogFixture {
     }
 }
 
-# Identity, permission and knowledge facts of one generated .agent.md file.
-function Get-GeneratedAgentRecord {
-    param([string]$Path)
-    $text = [IO.File]::ReadAllText($Path) -replace "`r`n", "`n"
-    $lines = $text -split "`n"
-    $fm = @{}
-    for ($i = 1; $i -lt $lines.Count -and $lines[$i] -ne '---'; $i++) {
-        if ($lines[$i] -match '^([a-z-]+):\s*(.*)$') { $fm[$Matches[1]] = $Matches[2] }
-    }
-    $listOf = { param($v) @([regex]::Matches([string]$v, "'((?:[^']|'')*)'") | ForEach-Object { $_.Groups[1].Value.Replace("''", "'") }) }
-    $section = {
-        param([string]$StartPattern)
-        $out = @(); $on = $false
-        foreach ($l in $lines) {
-            if ($on) { if ($l -notlike '- *') { break }; $out += $l }
-            elseif ($l -match $StartPattern) { $on = $true }
-        }
-        $out
-    }
-    $auto = @(& $section '^(Also relevant|Related upstream skills)' | ForEach-Object { [regex]::Match($_, '^- `([^`]+)`').Groups[1].Value })
-    $tailAt = $text.IndexOf("`n## Playbook")
-    $tail = if ($tailAt -ge 0) { $text.Substring($tailAt) } else { '' }
-    $sha = [System.Security.Cryptography.SHA256]::Create()
-    try { $tailSha = ([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($tail)))).Replace('-', '') } finally { $sha.Dispose() }
-    $wp = [regex]::Match($text, '(?m)^Write permission: (.*)$').Groups[1].Value
-    return [pscustomobject][ordered]@{
-        file            = Split-Path $Path -Leaf
-        name            = ([string]$fm['name']).Trim("'").Replace("''", "'")
-        description     = ([string]$fm['description']).Trim("'").Replace("''", "'")
-        userInvocable   = [string]$fm['user-invocable']
-        tools           = @(& $listOf $fm['tools'])
-        agents          = @(& $listOf $fm['agents'])
-        writePermission = $wp
-        pinned          = @(& $section '^Read these before acting')
-        auto            = $auto
-        tailSha256      = $tailSha
-    }
-}
+
 
 # Loads named functions from the installer source into the caller's scope (dot-source the result):
 #   . (Get-InstallerFunctionLoader 'Test-ExplicitYes', 'Read-ExplicitYes')
@@ -260,7 +207,10 @@ function Get-PromptCheckAnalysis {
 
     $functions = @{}
     foreach ($f in $ast.FindAll({ param($n) $n.GetType().FullName -eq "$L.FunctionDefinitionAst" }, $false)) { $functions[$f.Name] = $f }
-    $region = @($top | Where-Object { $_.Extent.StartOffset -lt $stop.Extent.StartOffset -and $_.GetType().FullName -ne "$L.FunctionDefinitionAst" })
+    # The read-only Installer Health (-VerifyRoot) and the rollback (-Rollback) are separate entry points: a prompt
+    # check never passes them, so their branches are not part of what -StopAfterStep1 can reach.
+    $modeGate = { param($s) $s.GetType().FullName -eq "$L.IfStatementAst" -and $s.Clauses.Count -eq 1 -and -not $s.ElseClause -and $s.Clauses[0].Item1.Extent.Text.Trim() -in @('$VerifyRoot', '$Rollback') }
+    $region = @($top | Where-Object { $_.Extent.StartOffset -lt $stop.Extent.StartOffset -and $_.GetType().FullName -ne "$L.FunctionDefinitionAst" -and -not (& $modeGate $_) })
 
     # Here-strings assigned in the script body, by variable name (the embedded helper lives in one).
     $hereStrings = @{}
@@ -306,6 +256,10 @@ function Get-PromptCheckAnalysis {
             }
             $first = $c.CommandElements[0]
             $m = [regex]::Match($first.Extent.Text, '^\(\[scriptblock\]::Create\(\$(\w+)\)\)$')
+            # v0.10.0: an organization helper is loaded from the embedded payload by its path.
+            $mp = [regex]::Match($first.Extent.Text, "^\(\[scriptblock\]::Create\(\(Get-OrgPayloadText '([^']+)'\)\)\)$")
+            if ($mp.Success -and -not $hereStrings.ContainsKey("payload:$($mp.Groups[1].Value)")) { $hereStrings["payload:$($mp.Groups[1].Value)"] = (Get-OrgPayloadFileText $mp.Groups[1].Value) }
+            if ($mp.Success) { $m = [regex]::Match("payload:$($mp.Groups[1].Value)", '^(.+)$') }
             if ($m.Success -and $hereStrings.ContainsKey($m.Groups[1].Value)) {
                 $key = $m.Groups[1].Value
                 if (-not $loaded.Add($key)) { continue }
@@ -396,4 +350,66 @@ function Invoke-InstallerPromptCheck {
     if (Test-Path -LiteralPath $tripLog) { $hits = @(Get-Content -LiteralPath $tripLog | Select-Object -Skip $before) }
     $result | Add-Member -NotePropertyName TripwireHits -NotePropertyValue @($hits)
     return $result
+}
+
+# ---------------------------------------------------------------- organization payload (v0.10.0)
+# The installer embeds the organization as the generated ORG PAYLOAD region. These helpers read it without running
+# the installer: the region is evaluated on its own (it only assigns two variables).
+function Get-OrgPayloadRegionText {
+    param([string]$InstallerPath = (Get-InstallerPath))
+    $t = [IO.File]::ReadAllText($InstallerPath)
+    $m = [regex]::Match($t, '(?s)\r?\n(#region ORG PAYLOAD[^\r\n]*\r?\n.*?\r?\n#endregion ORG PAYLOAD)')
+    if (-not $m.Success) { throw 'ORG PAYLOAD region not found in the installer' }
+    return $m.Groups[1].Value
+}
+$script:OrgPayloadCache = @{}
+function Get-OrgPayload {
+    param([string]$InstallerPath = (Get-InstallerPath))
+    if ($script:OrgPayloadCache.ContainsKey($InstallerPath)) { return $script:OrgPayloadCache[$InstallerPath] }
+    $region = Get-OrgPayloadRegionText $InstallerPath
+    $sb = [scriptblock]::Create($region + "`n[pscustomobject]@{ source = `$orgPayloadSource; files = `$orgPayload }")
+    $r = & $sb
+    $script:OrgPayloadCache[$InstallerPath] = $r
+    return $r
+}
+function Get-OrgPayloadFileBytes {
+    param([Parameter(Mandatory)][string]$Path, [string]$InstallerPath = (Get-InstallerPath))
+    . (Get-InstallerFunctionLoader 'ConvertFrom-OrgPayloadText')
+    $e = (Get-OrgPayload $InstallerPath).files[$Path]
+    if (-not $e) { throw "payload file not embedded: $Path" }
+    return , (ConvertFrom-OrgPayloadText ([string]$e.text) ([int]$e.bytes) ([int]$e.nl))
+}
+function Get-OrgPayloadFileText {
+    param([Parameter(Mandatory)][string]$Path, [string]$InstallerPath = (Get-InstallerPath))
+    return (New-Object System.Text.UTF8Encoding($false)).GetString((Get-OrgPayloadFileBytes -Path $Path -InstallerPath $InstallerPath))
+}
+# Writes the named payload files below $Root (for tests that run a payload script on its own).
+function Export-OrgPayloadFiles {
+    param([Parameter(Mandatory)][string]$Root, [string[]]$Paths)
+    foreach ($p in $Paths) {
+        $dst = Join-Path $Root ($p -replace '/', '\')
+        New-Item -ItemType Directory -Path (Split-Path $dst -Parent) -Force | Out-Null
+        [IO.File]::WriteAllBytes($dst, (Get-OrgPayloadFileBytes -Path $p))
+    }
+}
+# Runs the installer non-interactively (-EmitAgentsTo) in an isolated environment: no VS Code extensions, a private
+# Copilot runtime home, no test fault unless asked. Returns the bounded child result.
+function Invoke-InstallerProvision {
+    param([Parameter(Mandatory)][string]$Target, [string]$Sandbox, [string]$Arguments = '', [hashtable]$Environment = @{}, [string]$InstallerPath = (Get-InstallerPath), [int]$TimeoutSec = 600)
+    if (-not $Sandbox) { $Sandbox = Split-Path $Target -Parent }
+    $ext = Join-Path $Sandbox 'ext'; $cpHome = Join-Path $Sandbox 'copilot-home'
+    foreach ($d in $ext, $cpHome) { if (-not (Test-Path -LiteralPath $d)) { New-Item -ItemType Directory -Path $d -Force | Out-Null } }
+    if (-not (Test-Path -LiteralPath (Join-Path $ext 'extensions.json'))) { [IO.File]::WriteAllText((Join-Path $ext 'extensions.json'), '[]') }
+    $envs = @{ VSCODE_EXTENSIONS = $ext; COPILOT_HOME = $cpHome; FABRIC_AGENTIC_SKIP_VSCODE_LAUNCH = '1' }
+    foreach ($k in $Environment.Keys) { $envs[$k] = $Environment[$k] }
+    $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    return (Invoke-BoundedChild -FilePath $ps -Arguments ("-NoProfile -ExecutionPolicy Bypass -File `"$InstallerPath`" -EmitAgentsTo `"$Target`" $Arguments") -Environment $envs -RemoveEnvironment @('FABRIC_AGENTIC_TEST_FAULT', 'COPILOT_ALLOW_ALL') -TimeoutSec $TimeoutSec)
+}
+# The canonical organization (v0.10.0): organization.json and the authored role guidance, from the payload.
+function Get-OrgDefinition { return ((Get-OrgPayloadFileText '.github/agent-org/organization.json') | ConvertFrom-Json) }
+function Get-OrgRoleText {
+    param([Parameter(Mandatory)][string]$Id)
+    $a = @((Get-OrgDefinition).agents | Where-Object { $_.id -eq $Id -or $_.number -eq $Id })
+    if ($a.Count -ne 1) { throw "agent $Id is not defined in organization.json" }
+    return (Get-OrgPayloadFileText ('.github/agent-org/' + [string]$a[0].guidance))
 }

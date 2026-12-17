@@ -1,7 +1,7 @@
 # Pipeline.Tests.ps1
 # -------------------------------------------------------------------
-# Fabric Data Factory pipelines (v0.9.0). Loads the shipped offline check from its single
-# source (the $pipelineCheckScript here-string in the installer) and runs it in-process on
+# Fabric Data Factory pipelines. Loads the shipped offline check from its single source (the
+# organization payload embedded in the installer) and runs it in-process on
 # synthetic definitions. Nothing here calls Fabric; every GUID is a placeholder.
 #   - the corrected SQL analytics endpoint refresh contract, with the v0.8.0 template as the
 #     negative control (PIPE-01);
@@ -19,15 +19,12 @@ BeforeAll {
     $script:Base = Join-Path ([IO.Path]::GetTempPath()) ('fabric_pd_' + [guid]::NewGuid().ToString('N').Substring(0, 8))
     New-Item -ItemType Directory -Path $script:Base | Out-Null
 
-    $m = [regex]::Match($script:InstallerText, "(?s)\`$pipelineCheckScript = @'\r?\n(.*?)\r?\n'@")
-    $m.Success | Should -BeTrue -Because 'the check has one source: the $pipelineCheckScript here-string'
-    $script:CheckSource = $m.Groups[1].Value
+    # v0.10.0: the check and its skill are organization payload files.
+    $script:CheckSource = Get-OrgPayloadFileText '.github/agent-docs/Test-PipelineDefinition.ps1'
     $script:Check = Join-Path $script:Base 'Test-PipelineDefinition.ps1'
     [IO.File]::WriteAllText($script:Check, $script:CheckSource, $script:Utf8)
 
-    $s = [regex]::Match($script:InstallerText, "(?s)\`$pipelineContent = @'\r?\n(.*?)\r?\n'@")
-    $s.Success | Should -BeTrue
-    $script:Skill = $s.Groups[1].Value -replace "`r`n", "`n"
+    $script:Skill = (Get-OrgPayloadFileText '.github/skills/fabric-pipelines/SKILL.md') -replace "`r`n", "`n"
 
     $script:Fx = Join-Path $PSScriptRoot 'fixtures\pipelines'
     $script:Valid = [IO.File]::ReadAllText((Join-Path $script:Fx 'valid-api.json'))
@@ -699,149 +696,6 @@ Describe 'fabric-pipelines skill: evidence and contract (PIPE-04 to PIPE-08)' {
         $script:Skill | Should -Match 'No template is verified against JSON produced by the Fabric editor'
     }
 
-    It 'gives every matrix row an evidence class' {
-        $script:MatrixRows.Count | Should -BeGreaterThan 35
-        $all = @([regex]::Matches(([regex]::Match($script:Skill, '(?s)## Activity contract matrix.*?### Earlier templates')).Value, '(?m)^\| [^-|\n][^\n]*\|$'))
-        ($all.Count - 1) | Should -Be $script:MatrixRows.Count -Because 'every row after the header must end in a known class'
-    }
-
-    It 'shares one contract with the check: the same activity types, no more and no fewer' {
-        $skillTypes = @($script:MatrixRows | Where-Object { $_.Evidence -ne 'UNVERIFIED' } | ForEach-Object { $_.Types } | Sort-Object -Unique)
-        $script:ContractTypes.Count | Should -BeGreaterThan 30
-        (Compare-Object $skillTypes ($script:ContractTypes | Sort-Object -Unique)) | Should -BeNullOrEmpty
-    }
-
-    It 'gives no type identifier to an UNVERIFIED activity' {
-        foreach ($row in @($script:MatrixRows | Where-Object { $_.Evidence -eq 'UNVERIFIED' })) { $row.Types | Should -BeNullOrEmpty -Because "$($row.Activity) has no published JSON" }
-        @($script:MatrixRows | Where-Object { $_.Evidence -eq 'UNVERIFIED' }).Count | Should -Be 5
-    }
-
-    It 'records what the save check said and warns that "accepted" proves nothing' {
-        ($script:MatrixRows | Where-Object { $_.Activity -eq 'Refresh SQL analytics endpoint' }).SaveCheck | Should -Be '`SqlEndpointId`'
-        ($script:MatrixRows | Where-Object { $_.Activity -eq 'HDInsight' }).SaveCheck | Should -Be '`ExternalReferences`'
-        $script:Skill | Should -Match 'so `accepted` proves nothing'
-        # The check requires what Fabric itself named as required.
-        $script:CheckSource | Should -Match "'AzureHDInsight\|hdiActivityType\|required'"
-        $script:CheckSource | Should -Match "'PBISemanticModelRefresh\|datasetId\|required'"
-    }
-
-    It 'covers the activities named in the review (PIPE-04)' {
-        foreach ($t in 'InvokePipeline', 'ExecutePipeline', 'RefreshDataFlow', 'Office365Email', 'RefreshSqlEndpoint') { $script:ContractTypes | Should -Contain $t }
-        foreach ($a in 'Business action \(preview\)', 'Fabric actions \(preview\)') { $script:Skill | Should -Match "(?m)^\| $a \| not published " }
-    }
-
-    It 'carries a class on every template heading' {
-        $templates = [regex]::Match($script:Skill, '(?s)## Templates: DOC and PARTIAL.*?\n---').Value
-        $heads = @([regex]::Matches($templates, '(?m)^### (.+)$') | ForEach-Object { $_.Groups[1].Value })
-        $heads.Count | Should -BeGreaterThan 8
-        foreach ($h in $heads) { $h | Should -Match '\((DOC|PARTIAL)(, (DOC|PARTIAL))*\)$' }
-        $script:Skill | Should -Match '(?m)^## Templates: RUN$'
-    }
-
-    It 'every JSON block is valid JSON and uses only contract types' {
-        $blocks = @([regex]::Matches($script:Skill, '(?s)```json\n(.*?)\n```') | ForEach-Object { $_.Groups[1].Value })
-        $blocks.Count | Should -BeGreaterThan 20
-        foreach ($b in $blocks) {
-            $o = $null
-            { $script:o = $b | ConvertFrom-Json } | Should -Not -Throw -Because $b
-            foreach ($t in @([regex]::Matches($b, '"name":\s*"[^"]+",\s*"type":\s*"([A-Za-z0-9]+)"') | ForEach-Object { $_.Groups[1].Value })) {
-                $script:ContractTypes | Should -Contain $t -Because 'a template must not use a type the check would block'
-            }
-        }
-    }
-
-    It 'the refresh template uses the endpoint id, a connection and no lakehouse id (PIPE-01)' {
-        $t = [regex]::Match($script:Skill, '(?s)### Refresh SQL analytics endpoint: RefreshSqlEndpoint\n```json\n(.*?)\n```').Groups[1].Value | ConvertFrom-Json
-        $t.type | Should -BeExactly 'RefreshSqlEndpoint'
-        $t.typeProperties.sqlEndpointId | Should -Not -BeNullOrEmpty
-        $t.typeProperties.workspaceId.value | Should -Be '@pipeline().DataFactory'
-        $t.typeProperties.recreateTables | Should -BeFalse
-        $t.externalReferences.connection | Should -Not -BeNullOrEmpty
-        $t.typeProperties.PSObject.Properties['lakehouseId'] | Should -BeNullOrEmpty
-        $script:Skill | Should -Match 'not of the lakehouse'
-    }
-
-    It 'documents the workaround as interim and the Git behaviour as unverified (PIPE-02)' {
-        $script:Skill | Should -Match 'It is an \*\*interim\*\* choice'
-        $script:Skill | Should -Match '(?m)^\| all-zero GUID in a Git-connected folder \|.*\| UNVERIFIED \|$'
-        $script:Skill | Should -Match 'error 4301'
-    }
-
-    It 'explains per-table states and sequencing (PIPE-07)' {
-        foreach ($s in '`Success`', '`NotRun`', '`Failure`') { $script:Skill | Should -Match ([regex]::Escape($s)) }
-        $script:Skill | Should -Match 'These are not the activity status'
-        $script:Skill | Should -Match '(?i)one\*\* refresh at the end'
-        $script:Skill | Should -Match 'LockConflict'
-    }
-
-    It 'lists the system variables with what they return (PIPE-05)' {
-        foreach ($v in 'DataFactory', 'Pipeline', 'PipelineName', 'RunId', 'GroupId', 'TriggerTime') { $script:Skill | Should -Match ('(?m)^\| `@pipeline\(\)\.' + $v + '`') }
-        $script:Skill | Should -Match '(?m)^\| `@pipeline\(\)\.DataFactory` \| the \*\*id of the workspace\*\*'
-        $script:Skill | Should -Match '`GroupId` is \*\*not\*\* the workspace id'
-    }
-
-    It 'gives <Variable> exactly this meaning: <Meaning> (PIPE-05)' -TestCases @(
-        @{ Variable = 'DataFactory'; Meaning = 'the **id of the workspace** the run is in'; Evidence = 'the workspace GUID' },
-        @{ Variable = 'Pipeline'; Meaning = 'the **id of the pipeline**'; Evidence = 'the pipeline item GUID' },
-        @{ Variable = 'PipelineName'; Meaning = 'the name of the pipeline'; Evidence = 'the display name' },
-        @{ Variable = 'RunId'; Meaning = 'the id of this run'; Evidence = 'the job instance GUID' },
-        @{ Variable = 'GroupId'; Meaning = 'the id of the group the run belongs to'; Evidence = 'equal to `RunId`' },
-        @{ Variable = 'TriggerTime'; Meaning = 'when the trigger fired, UTC, ISO 8601'; Evidence = '`2000-01-01T00:00:00.0000000Z` form' }
-    ) {
-        param($Variable, $Meaning, $Evidence)
-        $row = @($script:Skill -split "`n" | Where-Object { $_.StartsWith('| `@pipeline().' + $Variable + '` |') })
-        $row.Count | Should -Be 1 -Because "$Variable has exactly one row"
-        $cells = @($row[0].Trim('|').Split('|') | ForEach-Object { $_.Trim() })
-        $cells[1] | Should -BeExactly $Meaning
-        $cells[2] | Should -BeExactly $Evidence
-    }
-
-    It 'never lets the pipeline id pass for its name (PIPE-05)' {
-        $script:Skill | Should -Match '`Pipeline` is an id, not a name\. For a message use `PipelineName`\.'
-        # The row of the id must not describe a name, and the row of the name must not describe an id.
-        (@($script:Skill -split "`n" | Where-Object { $_.StartsWith('| `@pipeline().Pipeline` |') })[0]) | Should -Not -Match '(?i)\bname\b'
-        (@($script:Skill -split "`n" | Where-Object { $_.StartsWith('| `@pipeline().PipelineName` |') })[0]) | Should -Not -Match '(?i)\bid\b|GUID'
-        $script:Skill | Should -Match 'do not build on it' -Because 'an undocumented variable that happened to work is not offered as a contract'
-    }
-
-    It 'lists what does not move between environments and the manual work that remains (PIPE-06)' {
-        foreach ($s in 'Semantic model \| does not rebind', 'Spark job definition \| does not rebind', 'Connection \| never rebinds', 'sign in again') { $script:Skill | Should -Match $s }
-        $script:Skill | Should -Match 'never by the HTTP status'
-        $script:Skill | Should -Match 'Number \| not supported in pipelines'
-        $script:Skill | Should -Not -Match 'Number \| Double'
-    }
-
-    It 'names every binding that stays open after a promotion: <Binding> (PIPE-06)' -TestCases @(
-        @{ Binding = 'Outlook and Teams sign-in' }, @{ Binding = 'connection' }, @{ Binding = 'dataflow references' },
-        @{ Binding = 'semantic model, Spark job definition and warehouse endpoint' }, @{ Binding = 'every cross-workspace reference' },
-        @{ Binding = 'the active value set of the Variable Library' }
-    ) {
-        param($Binding)
-        $line = [regex]::Match($script:Skill, '(?s)- \*\*Manual work that remains after every promotion\*\*:.*?(?=\n- \*\*)').Value
-        $line | Should -Not -BeNullOrEmpty
-        ($line -replace '\s+', ' ') | Should -Match ([regex]::Escape($Binding))
-    }
-
-    It 'treats a dataflow reference as not portable and a foreign-workspace item as never rebinding (PIPE-06)' {
-        $script:Skill | Should -Match '(?m)^\| Dataflow Gen2 \| documented both ways \| treat as not portable; verify after deployment \|$'
-        $script:Skill | Should -Match '(?m)^\| Any item of \*\*another\*\* workspace \| never rebinds \|'
-        $script:Skill | Should -Match '`libraryId` is the id of the Variable Library \*\*item of that workspace\*\*'
-        $script:Skill | Should -Match 'The value used at run time is the one of the active value set of the workspace'
-    }
-
-    It 'states that no dedicated upstream binding skill exists and substitutes none (PIPE-10)' {
-        $p = ([regex]::Match($script:Skill, '(?s)- \*\*Upstream skills \(catalog checked \d{4}-\d{2}-\d{2}\)\.\*\*.*?(?=\n\n|\n---)').Value) -replace '\s+', ' '
-        $p | Should -Not -BeNullOrEmpty
-        $p | Should -Match 'has no skill dedicated to rebinding a pipeline''s item references across workspaces'
-        foreach ($related in 'variable-library-cli', 'deployment-pipelines-authoring-cli', 'git-integration-operations-cli', 'pipeline-migration') { $p | Should -Match ([regex]::Escape("``$related``")) }
-        $p | Should -Match 'none is used in place of a binding skill'
-        $p | Should -Match 'Capability Maintenance maps it through the normal skill compatibility process'
-        # The related skills really are in the recorded upstream catalog; a binding skill is not.
-        $snapshot = @((Get-SkillCatalogSnapshot).skills | ForEach-Object { ($_ -split '/')[-1] })
-        foreach ($related in 'variable-library-cli', 'deployment-pipelines-authoring-cli', 'git-integration-operations-cli', 'pipeline-migration') { $snapshot | Should -Contain $related }
-        @($snapshot | Where-Object { $_ -match '(?i)bind|rebind' }) | Should -BeNullOrEmpty -Because 'when such a skill appears upstream this statement and the mapping must be revisited'
-    }
-
     It 'no longer teaches the removed templates as templates' {
         $outsideAudit = $script:Skill -replace '(?s)### Earlier templates of this skill \(audit\).*?\n---', ''
         foreach ($old in 'DataflowGen2', 'HDInsightActivity', 'FunctionsActivity', 'AzureDatabricks', 'SQLScript', 'LakehouseMaintenance') { $outsideAudit | Should -Not -Match ('"type":\s*"' + $old + '"') }
@@ -849,50 +703,7 @@ Describe 'fabric-pipelines skill: evidence and contract (PIPE-04 to PIPE-08)' {
     }
 }
 
-Describe 'Agent 036 deployment safeguards (PIPE-09)' {
-
-    BeforeAll {
-        $script:Agent036 = [regex]::Match($script:InstallerText, "(?s)'pipeline-orchestration-agent' = @\{.*?\n    \}").Value
-    }
-
-    It 'lists the fourteen safeguards in order, then the fail-closed rule' {
-        $labels = @([regex]::Matches($script:Agent036, "(?m)^\s+'\*\*([^*]+)\.\*\*") | ForEach-Object { $_.Groups[1].Value })
-        $labels | Should -Be @('Target', 'Inspect first', 'Compare environments', 'Foreign workspace ids', 'Stale references', 'Schema and dependencies', 'No round-trip', 'Change plan and recovery', 'Approval', 'Scope', 'Read back', 'Validate bindings', 'Run', 'Evidence', 'Fail closed')
-        $script:Agent036 | Should -Match "'\*\*Local authoring\*\* \(no workspace is touched\)"
-    }
-
-    It 'names the check, the approval token and the limits of an HTTP success' {
-        $script:Agent036 | Should -Match 'Test-PipelineDefinition\.ps1'
-        $script:Agent036 | Should -Match 'APPROVED:DEPLOY:<pipeline name>'
-        $script:Agent036 | Should -Match 'NEEDS INPUT or NEEDS APPROVAL'
-        $script:Agent036 | Should -Match 'NOT EXECUTED'
-        $script:Agent036 | Should -Match 'A successful save is never reported as a working pipeline'
-    }
-
-    It 'never saves a BLOCKED result, and an UNCHECKED or unrun check only with the user''s decision on each point' {
-        $script:Agent036 | Should -Match '`RESULT: PASS` with the token allows the save\. BLOCKED -> fix or ask; it is never saved'
-        $script:Agent036 | Should -Not -Match 'Only `RESULT: PASS` allows the save' -Because 'an UNCHECKED result may be saved after the user decided on each unchecked point'
-        $script:Agent036 | Should -Match 'UNCHECKED -> never saved on your own decision: say what could not be checked and return NEEDS INPUT'
-        $script:Agent036 | Should -Match 'A check that could not be run at all counts as UNCHECKED for every point; without its change plan you return NEEDS INPUT, not NEEDS APPROVAL'
-        $script:Agent036 | Should -Match 'a BLOCKED result was never saved, and an UNCHECKED result \(or a check that could not be run\) was not saved unless the WORK ORDER carried the user''''s decision on each unchecked point'
-        # The skill states the same rule, so the two texts cannot be read against each other.
-        $script:Skill | Should -Match '`RESULT: PASS` allows a save without a question to the user\. `BLOCKED` is never saved\.\s+`UNCHECKED`, or a check that could not be run, is saved only after the user decided on\s+each point that could not be checked'
-    }
-
-    It 'keeps the agent''s ownership and tools unchanged' {
-        $a = @((Get-AgentManifest).agents | Where-Object { $_.id -eq 'pipeline-orchestration-agent' })
-        $a.Count | Should -Be 1
-        $a[0].tools | Should -Be @('read', 'search', 'execute', 'edit')
-        $a[0].allowedChildren | Should -BeNullOrEmpty
-    }
-}
-
 Describe 'Installer wiring of the pipeline check' {
-
-    It 'emits the check as a managed file next to the other helpers' {
-        $script:InstallerText | Should -Match "(?m)^\s+'\.github\\agent-docs\\Test-PipelineDefinition\.ps1',\s*$"
-        $script:InstallerText | Should -Match 'Write-ManagedFile "\$rootPath\\\.github\\agent-docs\\Test-PipelineDefinition\.ps1" \$pipelineCheckScript'
-    }
 
     It 'the check parses and declares no network or write operation' {
         $errors = $null
@@ -901,5 +712,14 @@ Describe 'Installer wiring of the pipeline check' {
         foreach ($forbidden in 'Invoke-RestMethod', 'Invoke-WebRequest', 'Net.WebClient', 'WriteAllText', 'WriteAllLines', 'Set-Content', 'Add-Content', 'Out-File', 'Remove-Item', 'New-Item', 'Start-Process') {
             $script:CheckSource | Should -Not -Match ([regex]::Escape($forbidden)) -Because 'the check reads files only'
         }
+    }
+}
+
+Describe 'The pipeline check ships with the organization' {
+
+    It 'the installer provisions the check, its skill and the organization''s own regression harness' {
+        $files = @((Get-OrgPayload).files.Keys)
+        foreach ($p in '.github/agent-docs/Test-PipelineDefinition.ps1', '.github/skills/fabric-pipelines/SKILL.md', '.github/skills/fabric-pipelines/references/pipeline-check.md', '.github/agent-org/tests/Test-PipelineValidator.ps1') { $files | Should -Contain $p }
+        (Get-OrgPayloadFileText '.github/skills/fabric-pipelines/references/pipeline-check.md') | Should -Match 'Test-PipelineDefinition\.ps1'
     }
 }

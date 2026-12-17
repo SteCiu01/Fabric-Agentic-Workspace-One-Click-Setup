@@ -4,7 +4,7 @@ This guide lists the command-line actions that are most useful in this workspace
 one does, the command, and an example. It is for anyone who runs these commands in a
 terminal or wants to follow what the agents run.
 
-The agents run in GitHub Copilot Chat in VS Code, in local Agent Mode. The CLIs in this guide
+The agents run in GitHub Copilot in VS Code, in the Copilot runtime with Folder isolation. The CLIs in this guide
 are tools that the agents, or you, run in a terminal.
 
 - **No optional CLI is required for full-local work.** The Fabric VS Code extension and the agents editing local files
@@ -25,6 +25,10 @@ are tools that the agents, or you, run in a terminal.
   (`<key>.found`) before it calls a tool. When the tool is absent, it does one optional live
   re-check and uses the documented fallback where available. Operations without a suitable
   fallback require the missing capability before they can proceed.
+- **Approvals.** Where this guide says a command needs an `APPROVED:<ACTION>:<target>` token,
+  the agent asks for it on demand: you answer the request with `APPROVE FAW-<n>`, or type the
+  literal token yourself. Details:
+  [README 2.5](README.md#25-approvals-authorization-and-governance).
 
 The tables are a working set, not a full reference for every Fabric, Power BI, Azure or SQL
 command. Command groups and flags change, most often in the newer and preview tools. Confirm
@@ -297,12 +301,13 @@ whose description and input schema say it runs a T-SQL statement.
 - Several candidates, or one whose purpose is unclear: the agent returns NEEDS INPUT with the
   names and descriptions it saw.
 
-**MCP servers.** The public Microsoft Learn documentation MCP can be configured automatically where supported. MCP integrations accessing a user's Fabric data require the appropriate environment configuration and permissions.
-The installer offers to configure the Fabric Data Warehouse MCP server in Step 8 and adds it
-to `.vscode/mcp.json` only on your explicit Yes: item-scoped (`fabric-dw-item`) by default,
+**MCP servers.** Setup manages the public Microsoft Learn documentation MCP in the workspace-root `.mcp.json`; the Copilot runtime loads that file only for a folder it trusts. MCP integrations accessing a user's Fabric data require the appropriate environment configuration and permissions.
+The installer offers to configure the Fabric Data Warehouse MCP server in Step 7 and adds it
+to `.mcp.json` (`mcpServers`) only on your explicit Yes: item-scoped (`fabric-dw-item`) by default,
 global (`fabric-dw-global`) only when you choose and confirm it. It writes the type and URL
 only, never a credential, and never signs in. `tool-status.json` (`fabricDataWarehouseMcp`)
-records only whether that file holds an entry: configured is not signed in or callable.
+records only whether that file holds an entry: configured is not signed in or callable. Agent
+033 receives the server's tools only after Capability Maintenance records them.
 Manual setup: [README 2.4](README.md#configure-the-remote-mcp-servers-yourself).
 
 ---
@@ -799,30 +804,46 @@ agents use only the forms below.
 | Run the project-local CLI | `npx --no pbiviz start` · `npx --no pbiviz package` · `npx --no pbiviz info` |
 | Restore the dependencies of an existing visual (downloads) | only after `APPROVED:INSTALL:<visual>`: `npm ci` (lockfile present) |
 | New visual (`pbiviz new` downloads the CLI and the template's dependencies) | only after `APPROVED:INSTALL:<visual>`, in the PBIVIZ folder: `npm exec --yes --package=powerbi-visuals-tools@<pinned version> -- pbiviz new <VisualName>` |
-| Per-project MCP server | write `<visual>/.vscode/mcp.json` with the project-local command below. `npx --no pbiviz mcp --init` generates `npx -y powerbi-visuals-tools mcp` instead: never keep that generated command, it would download a missing package |
+| Per-project MCP server | write `<visual>/.mcp.json` with the project-local command below, or ask Capability Maintenance for a workspace-level `pbiviz-<key>` server. `npx --no pbiviz mcp --init` generates `npx -y powerbi-visuals-tools mcp` in `.vscode/mcp.json` instead: never keep that generated command, it would download a missing package |
 
-Project-local `pbiviz` MCP configuration (`<visual>/.vscode/mcp.json`, the visual folder
-opened as a workspace root); it starts only the installed package and fails instead of
-downloading when it is missing:
+Project-local `pbiviz` MCP configuration (`<visual>/.mcp.json`, read only when the visual
+folder is itself a workspace folder); it starts only the installed package and fails instead
+of downloading when it is missing:
 
 ```json
 {
-  "servers": {
+  "mcpServers": {
     "pbiviz": {
       "type": "stdio",
       "command": "node",
-      "args": ["${workspaceFolder}/node_modules/powerbi-visuals-tools/bin/pbiviz.js", "mcp"]
+      "args": ["node_modules/powerbi-visuals-tools/bin/pbiviz.js", "mcp"],
+      "cwd": ".",
+      "tools": ["get_best_practices", "check_vulnerabilities", "prepare_certification", "list_visual_info", "get_available_apis"]
     }
   }
 }
 ```
 
+Workspace-level servers: list the projects in `.github/agent-docs/local/pbiviz-mcp-projects.json`
+(git-ignored); setup or Capability Maintenance then adds one `pbiviz-<key>` server per project to
+the workspace-root `.mcp.json`. It starts through a launcher that refuses when the project's GUID
+does not match or its project-local `powerbi-visuals-tools` is missing, and never uses `npx`.
+Without that file, no agent receives PBIVIZ MCP tools.
+
+```json
+{ "projects": [ { "key": "<key>", "path": "<path relative to the workspace root>", "guid": "<optional visual GUID>" } ] }
+```
+
+`<key>` is lower-case letters, digits and hyphens. The server is in preview, exposes the five
+tools above and never builds or packages; trust its results only after `list_visual_info`
+returns the expected GUID.
+
 - **Fallback when absent**: Node.js is required to build. Without it agents can still plan,
   review and edit source, and report every build and test step as `NOT RUN`.
 - **Caveats**: Node.js 20.19.0+ for current `powerbi-visuals-tools` (each project's
   installed version decides). A global `pbiviz` is not required and is never installed by
-  agents. The `pbiviz` MCP server is callable only when that visual folder is
-  opened as a workspace root; it is never configured by the installer. Packages are
+  agents. A `pbiviz` MCP server is callable only when its `.mcp.json` is loaded (a trusted
+  workspace folder) and the project-local package is installed. Packages are
   imported into reports only from `<Visual>/releases/`.
 
 ---

@@ -12,7 +12,7 @@ Editable source of [`assets/agent-organisation.png`](../agent-organisation.png),
 From the repository root, in Windows PowerShell 5.1 or PowerShell 7:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File assets/agent-organisation-source/Render-AgentOrganisation.ps1
+powershell -NoProfile -ExecutionPolicy RemoteSigned -File assets/agent-organisation-source/Render-AgentOrganisation.ps1
 ```
 
 This overwrites `assets/agent-organisation.png` (2000 × 2468 px for the current content). To preview without touching the published image, add `-OutFile "$env:TEMP\agent-organisation.preview.png"`.
@@ -23,8 +23,8 @@ This overwrites `assets/agent-organisation.png` (2000 × 2468 px for the current
 
 ## Maintain
 
-- **Labels mirror the installer manifest** (`fabric-agentic-installer/Setup-FabricAgenticWorkspace.ps1`): each worker's `displayName` without the `Agent` suffix, grouped under its `parent` Team Lead, in file-number order. PBIVIZ workers also drop the `PBIVIZ` prefix.
+- **Labels mirror the organization definition** (`.github/agent-org/organization.json`, embedded in the installer's generated organization payload): each worker's `displayName` without the `Agent` suffix, grouped under its `parent` Team Lead, in file-number order. PBIVIZ workers also drop the `PBIVIZ` prefix.
 - **No numeric prefixes** (000, 010, 081 …) in any label.
-- When a worker is added, removed or moved, update its `<li>`, the team's `N specialists` count and, if the total changes, the `43 delegated specialists` pill and README §3.4.
+- When a worker is added, removed or moved, update its `<li>`, the team's `N specialists` count and, if the total changes, the `43 specialists` pill and README §3.4.
 - Keep Team Leads 1–4 in the left column and 5–8 in the right column. The page height is measured automatically, so the PNG grows or shrinks with the content.
 - Open `agent-organisation.html` in a browser for a quick preview (it shows the placeholder icon), render, then check the PNG in README §3.4 before committing.

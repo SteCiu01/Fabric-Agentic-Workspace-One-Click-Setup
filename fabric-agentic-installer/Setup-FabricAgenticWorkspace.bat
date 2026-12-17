@@ -1,15 +1,15 @@
 @echo off
-title Fabric Agentic Workspace Setup v0.9.0
+title Fabric Agentic Workspace Setup v0.10.0
 echo.
 echo  ===============================================
-echo   Fabric Agentic Workspace -- One-click Setup v0.9.0
+echo   Fabric Agentic Workspace -- One-click Setup v0.10.0
 echo  ===============================================
 echo.
-:: -ExecutionPolicy Bypass is required because many organisations restrict
-:: PowerShell script execution by default (e.g. AllSigned or Restricted).
-:: This flag applies only to this single process -- it does not change the
-:: machine-wide or user-level policy. Once the window closes, the override
-:: is gone. The .ps1 script is fully readable and open source.
+:: -ExecutionPolicy Bypass applies to this one process only: the downloaded, unsigned setup script
+:: carries the Mark of the Web, which RemoteSigned would refuse, and its marking is never removed.
+:: Machine, user and Group Policy settings are not changed (a Group Policy setting still wins).
+:: Everything setup runs afterwards is a local file it wrote, started with -ExecutionPolicy RemoteSigned.
+:: Once the window closes, the override is gone. The .ps1 script is fully readable and open source.
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0Setup-FabricAgenticWorkspace.ps1"
 set "SETUP_EXIT=%ERRORLEVEL%"
 echo.

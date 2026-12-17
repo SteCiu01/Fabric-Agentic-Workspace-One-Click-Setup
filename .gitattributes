@@ -1,0 +1,14 @@
+# Line endings and binary handling (v0.10.0 reproducibility policy).
+# Text is stored and checked out with LF on every machine, independently of core.autocrlf, so committed bytes,
+# checked-out bytes and the hashes the tests compare are identical. Windows batch files keep CRLF.
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+# The distributed launcher is downloaded as a single raw file: its committed bytes must already be CRLF,
+# so Git never converts it (the raw download serves the committed bytes unchanged).
+fabric-agentic-installer/*.bat -text
+*.png binary
+*.jpg binary
+*.ico binary
+*.pbiviz binary
+*.zip binary

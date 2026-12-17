@@ -1,8 +1,10 @@
 <!DOCTYPE html>
 <!--
   Source of assets/architecture-overview.png (the cover at the top of the README). Render it with Render-Diagrams.ps1; see README.md.
-  Every figure mirrors the installer: 54 agents (3 + 8 + 43), 11 custom skills (5 Fabric + 6 PBIVIZ), the tools of README section 2.4
-  and 5 supported MCP integrations (2 optional extensions, 1 automatic Microsoft Learn entry, 2 remote data servers offered in Step 8).
+  Every figure mirrors the organization the installer provisions (.github/agent-org/organization.json in its embedded payload):
+  54 agents (3 executives + 8 Team Leads + 43 specialists), 11 house skills (5 Fabric + 6 PBIVIZ), the tools of the README tools section,
+  the native MCP configuration (.mcp.json: 2 optional extensions, managed workspace servers, 2 remote data servers offered in Step 8)
+  and the supported runtime (Copilot runtime in VS Code, Folder isolation, governance hook, folder trust).
   The specialists per Team Lead are listed in ../agent-organisation-source/agent-organisation.html. No third-party logo is stored here.
 -->
 <html lang="en">
@@ -23,7 +25,7 @@
 <header class="cover-head">
   <div>
     <h1 class="title">Fabric Agentic Workspace &mdash; One-Click Setup</h1>
-    <p class="sub">A hierarchical, tool-aware GitHub Copilot agent system for Microsoft Fabric and Power BI.</p>
+    <p class="sub">An adaptive GitHub Copilot agent organization for Microsoft Fabric and Power BI.</p>
   </div>
   <div class="aside">Community project<br>Not affiliated with Microsoft</div>
 </header>
@@ -55,21 +57,29 @@
     <div class="card lead" style="--c:#0e9aa7"><b>PBIVIZ Development</b><span>6 specialists</span></div>
   </div>
 </section>
-<div class="foot"><div class="stem"></div><div class="pill">43 delegated specialists (hidden by default)</div></div>
+<div class="foot"><div class="stem"></div><div class="pill" style="width:600px">43 specialists, dispatched by the Master or a Team Lead (not in the agent picker)</div></div>
 
 <section class="stats">
   <div class="card stat"><div class="n">54</div><div class="l">agents</div><div class="d">3 executives + 8 Team Leads + 43 specialists</div></div>
-  <div class="card stat"><div class="n">11</div><div class="l">custom skills</div><div class="d">5 for Fabric + 6 for PBIVIZ</div></div>
-  <div class="card stat wide"><div class="n">2</div><div class="l">cloned skill repositories</div><div class="d">microsoft/skills-for-fabric<br>data-goblin/power-bi-agentic-development</div></div>
-  <div class="card stat"><div class="n">3</div><div class="l">working modes</div><div class="d">Local · Live · Hybrid, with one Git-governed delivery path</div></div>
+  <div class="card stat"><div class="n">11</div><div class="l">house skills</div><div class="d">5 for Fabric + 6 for PBIVIZ</div></div>
+  <div class="card stat wide"><div class="n">2</div><div class="l">original vendor skill catalogs</div><div class="d">microsoft/skills-for-fabric<br>data-goblin/power-bi-agentic-development<br>Cloned at setup and read in place, never copied</div></div>
+  <div class="card stat"><div class="n">3</div><div class="l">working modes</div><div class="d">Full Local · Full Live · Hybrid, with one Git-governed delivery path</div></div>
   <div class="card stat"><div class="n">2</div><div class="l">recommended CLIs</div><div class="d">Fabric CLI · Azure CLI</div></div>
   <div class="card stat wide"><div class="n">6</div><div class="l">specialist CLIs</div><div class="d">pbir · Tabular Editor CLI · pbi-tools · sqlcmd · gh · az devops<br>All CLIs are optional and installed only on your Yes</div></div>
   <div class="card stat mcp">
-    <div class="mhead"><div class="n">5</div><div class="l">supported MCP integrations</div><div class="d">Supported does not mean installed, signed in or callable.</div></div>
+    <div class="mhead"><div class="n">MCP</div><div class="l">native configuration</div><div class="d">Workspace-root <b>.mcp.json</b>, exact tools per agent. Configured does not mean signed in or callable.</div></div>
     <div class="groups">
       <div class="grp"><div class="k">2</div><div class="t">optional VS Code extensions</div><div class="d">Fabric · Power BI modeling<br>Installed only on your Yes</div></div>
-      <div class="grp"><div class="k">1</div><div class="t">configured automatically</div><div class="d">Microsoft Learn MCP<br>Public documentation, no sign-in</div></div>
-      <div class="grp"><div class="k">2</div><div class="t">Microsoft-hosted data MCPs</div><div class="d">Fabric IQ · Fabric Data Warehouse<br>Configured only on your Yes</div></div>
+      <div class="grp"><div class="k">.mcp.json</div><div class="t">managed by setup</div><div class="d">Microsoft Learn · read-only Fabric<br>PBIVIZ, per selected visual</div></div>
+      <div class="grp"><div class="k">2</div><div class="t">Microsoft-hosted data MCPs</div><div class="d">Fabric IQ · Fabric Data Warehouse<br>Added only on your Yes</div></div>
+    </div>
+  </div>
+  <div class="card stat mcp">
+    <div class="mhead"><div class="n">Copilot</div><div class="l">supported runtime</div><div class="d">The Copilot runtime in VS Code, in a session at the workspace root with Folder isolation.</div></div>
+    <div class="groups">
+      <div class="grp"><div class="k">Governance</div><div class="t">hook in enforce mode</div><div class="d">Approvals on demand<br>Defence in depth only, not a security boundary</div></div>
+      <div class="grp"><div class="k">Trust</div><div class="t">exactly the workspace root</div><div class="d">Only after your typed YES<br>Required for .mcp.json servers</div></div>
+      <div class="grp"><div class="k">RECERTIFY</div><div class="t">other runtime versions</div><div class="d">Governance stays enforced<br>Version not yet qualified</div></div>
     </div>
   </div>
 </section>

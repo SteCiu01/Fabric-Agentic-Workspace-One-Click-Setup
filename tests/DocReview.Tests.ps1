@@ -40,7 +40,7 @@ BeforeAll {
         $script:Root = Join-Path $script:Base ('repo ' + [guid]::NewGuid().ToString('N').Substring(0, 6))
         $script:State = Join-Path $script:Root '.state'
         Set-RFile 'fabric-agentic-installer\Setup.ps1' 'Write-Host one'
-        Set-RFile 'schema\a.json' '{}'
+        Set-RFile 'tools\a.json' '{}'
         Set-RFile 'assets\cover.png' 'image one'
         Set-RFile 'tests\Some.Tests.ps1' '# test'
         foreach ($d in 'README.md', 'CHANGELOG.md', 'CLI-FUNCTIONALITIES.md', 'CONTRIBUTING.md', 'tests\README.md', 'SECURITY.md', 'CODE_OF_CONDUCT.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md') { Set-RFile $d "text of $d" }
@@ -54,7 +54,7 @@ BeforeAll {
     function Start-DocReviewProcess([string]$Arguments, [string]$StdIn = $null) {
         $psi = New-Object System.Diagnostics.ProcessStartInfo
         $psi.FileName = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-        $psi.Arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + $script:Script + '" ' + $Arguments
+        $psi.Arguments = '-NoProfile -ExecutionPolicy RemoteSigned -File "' + $script:Script + '" ' + $Arguments
         $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
         $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
         $psi.EnvironmentVariables['DOC_REVIEW_ROOT'] = $script:Root
@@ -127,7 +127,7 @@ Describe 'Maintainer documentation files: valid, short, and not part of the prod
         $front = [regex]::Match($text, '(?s)^---\r?\n(.*?)\r?\n---').Groups[1].Value
         $front | Should -Match '(?m)^name: Communication Writer\s*$'
         $front | Should -Match '(?m)^user-invocable: false\s*$' -Because 'selected as the main agent it could not be told apart from the agent it reviews'
-        $front | Should -Match "(?m)^tools: \['read', 'search', 'edit', 'execute'\]\s*$"
+        $front | Should -Match "(?m)^tools: \['read', 'grep', 'glob', 'edit', 'execute'\]\s*$" -Because 'the Copilot runtime does not resolve the search alias'
         $front | Should -Match '(?m)^agents: \[\]\s*$'
         $text | Should -Match 'product-communication/SKILL\.md'
         $text | Should -Match '-Attest -Run <run id> -Verdict complete'
@@ -137,12 +137,16 @@ Describe 'Maintainer documentation files: valid, short, and not part of the prod
         $text | Should -Not -Match 'You may fix an obvious typo' -Because 'policy text is changed by its owner only'
     }
 
-    It 'the hook configuration names the four events and one script' {
+    It 'the hook configuration names the four documented Copilot events and one script' {
         $json = [IO.File]::ReadAllText((Join-Path $script:Repo '.github\hooks\documentation-review.json')) | ConvertFrom-Json
-        @($json.hooks.PSObject.Properties.Name | Sort-Object) | Should -Be @('Stop', 'SubagentStart', 'SubagentStop', 'UserPromptSubmit')
+        $json.version | Should -Be 1
+        @($json.hooks.PSObject.Properties.Name | Sort-Object) | Should -Be @('agentStop', 'subagentStart', 'subagentStop', 'userPromptSubmitted') -Because 'the camelCase names are the documented Copilot runtime events'
         foreach ($e in $json.hooks.PSObject.Properties) {
             @($e.Value).Count | Should -Be 1
-            $e.Value[0].powershell | Should -Be "powershell -NoProfile -ExecutionPolicy Bypass -File .github/hooks/Doc-Review.ps1 -HookEvent $($e.Name)"
+            $e.Value[0].type | Should -Be 'command'
+            $e.Value[0].powershell | Should -Be "powershell -NoProfile -ExecutionPolicy RemoteSigned -File .github/hooks/Doc-Review.ps1 -HookEvent $($e.Name)" -Because 'a process-scoped RemoteSigned policy runs the local, unsigned maintainer script without bypassing policy'
+            $e.Value[0].timeoutSec | Should -Be 30
+            $e.Value[0].PSObject.Properties.Name | Should -Not -Contain 'timeout' -Because 'timeoutSec is the documented field'
             $e.Value[0].bash | Should -Be 'true' -Because 'the hook does nothing on a system without Windows PowerShell'
         }
         $json.hooks.PSObject.Properties.Name | Should -Not -Contain 'PostToolUse' -Because 'a process per tool call would slow every session'
@@ -158,7 +162,8 @@ Describe 'Maintainer documentation files: valid, short, and not part of the prod
     It 'the installer ships none of it: no Writer among the product agents, no skill, no hook' {
         $installer = [IO.File]::ReadAllText((Join-Path $script:Repo 'fabric-agentic-installer\Setup-FabricAgenticWorkspace.ps1'))
         $installer | Should -Not -Match 'Communication Writer|communication-writer|product-communication|Doc-Review'
-        [IO.File]::ReadAllText((Join-Path $script:Repo 'tests\fixtures\agent-baseline.json')) | Should -Not -Match 'Communication Writer'
+        . (Join-Path $PSScriptRoot 'Manifest.Helpers.ps1')
+        (Get-OrgPayloadFileText '.github/agent-org/organization.json') | Should -Not -Match 'Communication Writer'
     }
 }
 
@@ -437,7 +442,7 @@ Describe 'Stale evidence, the release gate and failures' {
     BeforeEach { New-RRepo; Send-Hook 'UserPromptSubmit' | Out-Null; Set-RFile 'fabric-agentic-installer\Setup.ps1' 'Write-Host two'; Invoke-WriterRun | Out-Null }
 
     It 'the gate passes for the reviewed files and fails after a later change to <File>' -TestCases @(
-        @{ File = 'fabric-agentic-installer\Setup.ps1' }, @{ File = 'schema\a.json' }, @{ File = 'README.md' }, @{ File = 'tests\README.md' }, @{ File = 'fabric-agentic-installer\New.ps1' }
+        @{ File = 'fabric-agentic-installer\Setup.ps1' }, @{ File = 'tools\a.json' }, @{ File = 'README.md' }, @{ File = 'tests\README.md' }, @{ File = 'fabric-agentic-installer\New.ps1' }
         # The images and the review controls are part of what a review covers.
         @{ File = 'assets\cover.png' }, @{ File = 'assets\new-diagram.png' }
         @{ File = '.github\agents\communication-writer.agent.md' }, @{ File = '.github\skills\product-communication\SKILL.md' }
@@ -482,7 +487,7 @@ Describe 'Stale evidence, the release gate and failures' {
     It 'the gate fails when the hook is <Case>' -TestCases @(
         @{ Case = 'missing'; Break = { Remove-Item -LiteralPath (Join-Path $script:Root '.github\hooks\documentation-review.json') }; Text = 'hook configuration is missing' }
         @{ Case = 'disabled'; Break = { Set-RFile '.github\hooks\documentation-review.json' '{ "version": 1, "disableAllHooks": true, "hooks": {} }' }; Text = 'disabled \(disableAllHooks\)' }
-        @{ Case = 'without its Stop entry'; Break = { $j = [IO.File]::ReadAllText((Join-Path $script:Root '.github\hooks\documentation-review.json')) | ConvertFrom-Json; $j.hooks.PSObject.Properties.Remove('Stop'); Set-RFile '.github\hooks\documentation-review.json' ($j | ConvertTo-Json -Depth 6) }; Text = 'no Stop entry' }
+        @{ Case = 'without its agentStop entry'; Break = { $j = [IO.File]::ReadAllText((Join-Path $script:Root '.github\hooks\documentation-review.json')) | ConvertFrom-Json; $j.hooks.PSObject.Properties.Remove('agentStop'); Set-RFile '.github\hooks\documentation-review.json' ($j | ConvertTo-Json -Depth 6) }; Text = 'no agentStop entry' }
         @{ Case = 'without the Writer agent'; Break = { Remove-Item -LiteralPath (Join-Path $script:Root '.github\agents\communication-writer.agent.md') }; Text = 'missing: \.github/agents/communication-writer\.agent\.md' }
     ) {
         param($Case, $Break, $Text)
@@ -547,7 +552,7 @@ Describe 'Several sessions at once' {
         $jobs = foreach ($i in 1..6) {
             $psi = New-Object System.Diagnostics.ProcessStartInfo
             $psi.FileName = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-            $psi.Arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + $script:Script + '" -HookEvent UserPromptSubmit'
+            $psi.Arguments = '-NoProfile -ExecutionPolicy RemoteSigned -File "' + $script:Script + '" -HookEvent UserPromptSubmit'
             $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true
             $psi.EnvironmentVariables['DOC_REVIEW_ROOT'] = $script:Root; $psi.EnvironmentVariables['DOC_REVIEW_STATE'] = $script:State
             $p = [Diagnostics.Process]::Start($psi)
@@ -662,11 +667,11 @@ Describe 'A verdict is bound to its run, session and agent' {
 
     It 'CONCURRENCY: while session-a''s Writer runs, session-b changes product source: session-a''s run is not recorded' {
         $a = Start-Writer 'session-a' 'writer-a'
-        Set-RFile 'schema\a.json' '{ "changed": "by session-b" }'
+        Set-RFile 'tools\a.json' '{ "changed": "by session-b" }'
         Send-Verdict $a | Out-Null
         $stop = Stop-Writer 'session-a' 'writer-a'
         $stop.Json.systemMessage | Should -Match 'files outside the Writer allowlist changed during the run'
-        $stop.Json.systemMessage | Should -Match 'schema/a\.json'
+        $stop.Json.systemMessage | Should -Match 'tools/a\.json'
         @(Get-RReviews).Count | Should -Be 0
     }
 
@@ -708,7 +713,7 @@ Describe 'The Writer changes its five documents and nothing else' {
     It 'a run that touched <Case> is rejected and the file is named' -TestCases @(
         @{ Case = 'the installer'; File = 'fabric-agentic-installer/Setup.ps1'; Change = { Set-RFile 'fabric-agentic-installer\Setup.ps1' 'Write-Host hacked' } }
         @{ Case = 'a test'; File = 'tests/Some.Tests.ps1'; Change = { Set-RFile 'tests\Some.Tests.ps1' '# weakened' } }
-        @{ Case = 'a schema'; File = 'schema/a.json'; Change = { Set-RFile 'schema\a.json' '{ "x": 1 }' } }
+        @{ Case = 'a maintainer tool file'; File = 'tools/a.json'; Change = { Set-RFile 'tools\a.json' '{ "x": 1 }' } }
         @{ Case = 'an image'; File = 'assets/cover.png'; Change = { Set-RFile 'assets\cover.png' 'image two' } }
         @{ Case = 'its own agent file'; File = '.github/agents/communication-writer.agent.md'; Change = { Set-RFile '.github\agents\communication-writer.agent.md' 'I may edit anything' } }
         @{ Case = 'the communication skill'; File = '.github/skills/product-communication/SKILL.md'; Change = { Set-RFile '.github\skills\product-communication\SKILL.md' 'other rules' } }
@@ -717,7 +722,7 @@ Describe 'The Writer changes its five documents and nothing else' {
         @{ Case = 'a workflow (a release control)'; File = '.github/workflows/validate.yml'; Change = { Set-RFile '.github\workflows\validate.yml' 'name: none' } }
         @{ Case = 'a new document'; File = 'docs/NEW.md'; Change = { Set-RFile 'docs\NEW.md' 'a new page' } }
         @{ Case = 'a scratch file in the root'; File = 'notes.txt'; Change = { Set-RFile 'notes.txt' 'scratch' } }
-        @{ Case = 'a removed file'; File = 'schema/a.json (removed)'; Change = { Remove-Item -LiteralPath (Join-Path $script:Root 'schema\a.json') } }
+        @{ Case = 'a removed file'; File = 'tools/a.json (removed)'; Change = { Remove-Item -LiteralPath (Join-Path $script:Root 'tools\a.json') } }
     ) {
         param($Case, $File, $Change)
         $stop = Invoke-WriterRun { Set-RFile 'README.md' 'a legitimate edit'; & $Change }
@@ -856,5 +861,58 @@ Describe 'Policy and legal documents hold the text their owner approved' {
             $entry.approvedBy | Should -Not -BeNullOrEmpty
             $entry.reason | Should -Not -BeNullOrEmpty
         }
+    }
+}
+
+Describe 'Documented Copilot runtime payloads (camelCase events and fields)' {
+    # The Copilot runtime sends camelCase fields for camelCase event names; subagentStart carries no agent id
+    # (only agentName), subagentStop carries agentId, and a hook fired inside a subagent carries agentId.
+    BeforeAll {
+        function Send-CamelHook([string]$Name, [hashtable]$Fields = @{}, [string]$Session = 'camel-1') {
+            $payload = @{ sessionId = $Session; timestamp = 1767225600000; cwd = $script:Root }
+            foreach ($k in $Fields.Keys) { $payload[$k] = $Fields[$k] }
+            return (Invoke-DocReview "-HookEvent $Name" ($payload | ConvertTo-Json -Compress))
+        }
+    }
+    BeforeEach { New-RRepo; Send-CamelHook 'userPromptSubmitted' @{ prompt = 'task' } | Out-Null }
+
+    It 'agentStop asks for a review after a relevant change and lets an unrelated task end' {
+        (Send-CamelHook 'agentStop' @{ transcriptPath = 'x'; stopReason = 'end_turn'; stop_hook_active = $false }).Out.Trim() | Should -Be '{}'
+        Set-RFile 'fabric-agentic-installer\Setup.ps1' 'Write-Host camel'
+        $r = Send-CamelHook 'agentStop' @{ transcriptPath = 'x'; stopReason = 'end_turn'; stop_hook_active = $false }
+        $r.Json.decision | Should -Be 'block'
+        $r.Json.reason | Should -Match '-NoImpact -Session camel-1'
+    }
+
+    It 'a Writer run started without an agent id and stopped with one records exactly one review' {
+        Set-RFile 'fabric-agentic-installer\Setup.ps1' 'Write-Host camel'
+        $start = Send-CamelHook 'subagentStart' @{ transcriptPath = 'x'; agentName = $script:Writer; agentDisplayName = $script:Writer }
+        $runId = Get-RunId $start
+        (Send-CamelHook 'userPromptSubmitted' @{ prompt = 'subagent prompt'; agentId = 'tool-call-9' }).Out.Trim() | Should -Be '{}'
+        Set-RFile 'README.md' 'updated by the Writer'
+        (Send-Verdict $runId).Exit | Should -Be 0
+        $stop = Send-CamelHook 'subagentStop' @{ transcriptPath = 'x'; agentId = 'tool-call-9'; agentType = 'custom'; agentName = $script:Writer; response = 'done'; stopReason = 'end_turn' }
+        $stop.Out.Trim() | Should -Be '{}'
+        @(Read-RReviews).Count | Should -Be 1
+        (Read-RReviews)[0].sessionId | Should -Be 'camel-1'
+        (Send-CamelHook 'agentStop' @{ transcriptPath = 'x'; stopReason = 'end_turn'; stop_hook_active = $false }).Out.Trim() | Should -Be '{}' -Because 'this session reviewed the current files'
+    }
+
+    It 'another session cannot complete a camelCase Writer run' {
+        $start = Send-CamelHook 'subagentStart' @{ agentName = $script:Writer }
+        $runId = Get-RunId $start
+        Send-Verdict $runId | Out-Null
+        Send-CamelHook 'subagentStop' @{ agentId = 'tool-call-9'; agentName = $script:Writer } 'camel-2' | Out-Null
+        @(Read-RReviews).Count | Should -Be 0
+    }
+
+    It 'a non-Writer subagent never opens a review run' {
+        Send-CamelHook 'subagentStart' @{ agentName = 'explore' } | Out-Null
+        @(Get-ChildItem -LiteralPath (Join-Path $script:State 'runs') -Filter *.json -ErrorAction SilentlyContinue).Count | Should -Be 0
+    }
+
+    It 'the PascalCase VS Code compatible names still reach the same handlers' {
+        Set-RFile 'fabric-agentic-installer\Setup.ps1' 'Write-Host pascal'
+        (Send-Hook 'Stop' @{ stop_hook_active = $false } 'camel-1').Json.decision | Should -Be 'block'
     }
 }

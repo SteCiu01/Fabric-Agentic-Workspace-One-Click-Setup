@@ -1,8 +1,8 @@
 # PBIVIZ.Alm.Tests.ps1
 # -------------------------------------------------------------------
 # Executable regression tests for the deterministic PBIVIZ repository helper
-# (.github/agent-docs/Pbiviz-Alm.ps1), loaded from its single source: the
-# $pbivizAlmScript heredoc inside the installer. Every scenario runs against
+# (.github/agent-docs/Pbiviz-Alm.ps1), loaded from its single source: the organization
+# payload embedded in the installer. Every scenario runs against
 # throwaway local repositories and `git init --bare` remotes under TEMP:
 # no network, no real remote, no user repository. The developer's global and
 # system Git configuration is hidden for the duration.
@@ -14,9 +14,8 @@
 BeforeAll {
     . "$PSScriptRoot/Manifest.Helpers.ps1"
     $raw = [IO.File]::ReadAllText((Get-InstallerPath))
-    $m = [regex]::Match($raw, "(?s)\`$pbivizAlmScript = @'\r?\n(.*?)\r?\n'@")
-    $m.Success | Should -BeTrue -Because 'the installer must carry the helper as a single-source heredoc'
-    $script:HelperText = $m.Groups[1].Value
+    # v0.10.0: the helper is an organization payload file (the installer dot-sources the same text).
+    $script:HelperText = Get-OrgPayloadFileText '.github/agent-docs/Pbiviz-Alm.ps1'
 
     $script:Root = Join-Path ([IO.Path]::GetTempPath()) ('pbz' + [guid]::NewGuid().ToString('N').Substring(0, 8))
     New-Item -ItemType Directory -Path $script:Root | Out-Null

@@ -7,7 +7,7 @@
 #     cloned or created beyond the scratch workspace, and no process has to
 #     be killed to guarantee that;
 #   * folder-name validation, the Level 1 repository decision tree, the
-#     outer .gitignore rule, the .vscode/mcp.json merge and the status line,
+#     outer .gitignore rule and the status line,
 #     exercised as the installer's own functions (extracted by AST, never
 #     re-implemented) against throwaway folders under TEMP.
 # The developer's global/system Git configuration and OneDrive variables are
@@ -17,20 +17,18 @@ BeforeAll {
     . "$PSScriptRoot/Manifest.Helpers.ps1"
     $script:Installer = Get-InstallerPath
     $raw = [IO.File]::ReadAllText($script:Installer)
-    $m = [regex]::Match($raw, "(?s)\`$pbivizAlmScript = @'\r?\n(.*?)\r?\n'@")
-    $m.Success | Should -BeTrue
     $script:InstallerRaw = $raw
 
     $script:Root = Join-Path ([IO.Path]::GetTempPath()) ('pbi' + [guid]::NewGuid().ToString('N').Substring(0, 8))
     New-Item -ItemType Directory -Path $script:Root | Out-Null
     $helperFile = Join-Path $script:Root 'Pbiviz-Alm.ps1'
-    [IO.File]::WriteAllText($helperFile, $m.Groups[1].Value, (New-Object System.Text.UTF8Encoding($false)))
+    [IO.File]::WriteAllText($helperFile, (Get-OrgPayloadFileText '.github/agent-docs/Pbiviz-Alm.ps1'), (New-Object System.Text.UTF8Encoding($false)))
     . $helperFile
 
     # The installer's own functions, extracted from its AST (single source of truth).
     $tokens = $null; $errors = $null
     $ast = [System.Management.Automation.Language.Parser]::ParseInput($raw, [ref]$tokens, [ref]$errors)
-    $wanted = @('Write-ManagedFile', 'ConvertFrom-JsonLenient', 'Add-GitIgnoreRules', 'Get-PbivizFolderNameProblem', 'Get-JsoncTokens', 'Add-McpServerText', 'Merge-McpJson')
+    $wanted = @('Write-ManagedFile', 'ConvertFrom-JsonLenient', 'Add-GitIgnoreRules', 'Get-PbivizFolderNameProblem')
     $defs = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $wanted -contains $n.Name }, $false))
     @($defs | ForEach-Object { $_.Name } | Sort-Object -Unique).Count | Should -Be $wanted.Count
     foreach ($d in $defs) { . ([scriptblock]::Create($d.Extent.Text)) }
@@ -407,100 +405,6 @@ Describe 'Outer repository, mapping and MCP configuration' {
         ($b.Length -ge 3 -and $b[0] -eq 0xEF -and $b[1] -eq 0xBB -and $b[2] -eq 0xBF) | Should -BeFalse
         $script:InstallerRaw | Should -Match ([regex]::Escape('foreach ($prop in $pbivizExistingMap.PSObject.Properties) { $pbivizMap[$prop.Name] = $prop.Value }'))
         $script:InstallerRaw | Should -Match ([regex]::Escape('Write-ManagedFile -Path $pbivizMapPath -Content ($pbivizMap | ConvertTo-Json -Depth 10)'))
-    }
-
-    It 'creates .vscode/mcp.json with the Microsoft Learn server and is idempotent' {
-        $f = Join-Path (New-TDir 'mcp') '.vscode\mcp.json'
-        $r1 = Merge-McpJson -Path $f
-        $r1.Changed | Should -BeTrue
-        $j = [IO.File]::ReadAllText($f) | ConvertFrom-Json
-        $j.servers.microsoftDocs.type | Should -Be 'http'
-        $j.servers.microsoftDocs.url | Should -Be 'https://learn.microsoft.com/api/mcp'
-        $bytes = Get-TBytes $f
-        (Merge-McpJson -Path $f).Changed | Should -BeFalse
-        Get-TBytes $f | Should -Be $bytes
-    }
-
-    It 'preserves existing servers and inputs when merging' {
-        $f = Join-Path (New-TDir 'mcp') 'mcp.json'
-        [IO.File]::WriteAllText($f, '{ "inputs": [ { "id": "tok", "type": "promptString" } ], "servers": { "mine": { "type": "stdio", "command": "node", "args": ["x.js"] } } }')
-        (Merge-McpJson -Path $f).Changed | Should -BeTrue
-        $j = [IO.File]::ReadAllText($f) | ConvertFrom-Json
-        $j.servers.mine.command | Should -Be 'node'
-        @($j.servers.mine.args) | Should -Be @('x.js')
-        @($j.inputs).Count | Should -Be 1
-        $j.inputs[0].id | Should -Be 'tok'
-        $j.servers.microsoftDocs.url | Should -Be 'https://learn.microsoft.com/api/mcp'
-    }
-
-    It 'recognises the Learn server under another key or URL spelling and changes nothing' {
-        $f = Join-Path (New-TDir 'mcp') 'mcp.json'
-        [IO.File]::WriteAllText($f, '{ "servers": { "microsoft.docs.mcp": { "type": "http", "url": "https://Learn.Microsoft.com/api/mcp/" } } }')
-        $before = Get-TBytes $f
-        $r = Merge-McpJson -Path $f
-        $r.Changed | Should -BeFalse
-        $r.Status | Should -Match 'already configured'
-        Get-TBytes $f | Should -Be $before
-    }
-
-    It 'leaves a malformed file and a conflicting microsoftDocs key untouched' {
-        $f = Join-Path (New-TDir 'mcp') 'mcp.json'
-        [IO.File]::WriteAllText($f, '{ "servers": { broken')
-        $before = Get-TBytes $f
-        (Merge-McpJson -Path $f).Status | Should -Match 'malformed'
-        Get-TBytes $f | Should -Be $before
-        $g = Join-Path (New-TDir 'mcp') 'mcp.json'
-        [IO.File]::WriteAllText($g, '{ "servers": { "microsoftDocs": { "type": "http", "url": "https://example.invalid/mcp" } } }')
-        $before2 = Get-TBytes $g
-        (Merge-McpJson -Path $g).Changed | Should -BeFalse
-        Get-TBytes $g | Should -Be $before2
-    }
-
-    It 'merges a JSONC file by inserting text: comments, formatting and every other byte survive' {
-        $f = Join-Path (New-TDir 'mcp') 'mcp.json'
-        $orig = "{`n  // my servers`n  ""servers"": { ""mine"": { ""type"": ""stdio"", ""command"": ""x"" }, },`n  /* inputs follow */`n  ""inputs"": []`n}"
-        [IO.File]::WriteAllText($f, $orig)
-        $r = Merge-McpJson -Path $f
-        $r.Changed | Should -BeTrue
-        $r.Status | Should -Match 'comments and formatting preserved'
-        $new = [IO.File]::ReadAllText($f)
-        $new.Replace($r.Inserted, '') | Should -BeExactly $orig -Because 'the only change is the inserted entry'
-        $j = ConvertFrom-JsonLenient $new
-        $j.servers.mine.command | Should -Be 'x'
-        $j.servers.microsoftDocs.url | Should -Be 'https://learn.microsoft.com/api/mcp'
-        (Merge-McpJson -Path $f).Changed | Should -BeFalse -Because 'a second run finds the server and changes nothing'
-    }
-
-    It 'adds a servers block to a JSONC file that has none, keeping CRLF and the BOM' {
-        $f = Join-Path (New-TDir 'mcp') 'mcp.json'
-        $orig = "{`r`n  // inputs only`r`n  ""inputs"": [ { ""id"": ""tok"" } ]`r`n}`r`n"
-        [IO.File]::WriteAllText($f, $orig, (New-Object System.Text.UTF8Encoding($true)))
-        $r = Merge-McpJson -Path $f
-        $r.Changed | Should -BeTrue -Because $r.Status
-        $b = [IO.File]::ReadAllBytes($f)
-        ($b[0] -eq 0xEF -and $b[1] -eq 0xBB -and $b[2] -eq 0xBF) | Should -BeTrue
-        $new = [IO.File]::ReadAllText($f)
-        $new.Replace($r.Inserted, '') | Should -BeExactly $orig
-        $new | Should -Not -Match "[^`r]`n" -Because 'CRLF line endings are kept'
-        $j = ConvertFrom-JsonLenient $new
-        $j.inputs[0].id | Should -Be 'tok'
-        $j.servers.microsoftDocs.type | Should -Be 'http'
-    }
-
-    It 'leaves a layout it cannot patch verifiably untouched and says how to add the server manually' {
-        $f = Join-Path (New-TDir 'mcp') 'mcp.json'
-        [IO.File]::WriteAllText($f, '{ "serv\u0065rs": { "a": { "type": "stdio", "command": "x" } } }')
-        $before = Get-TBytes $f
-        $r = Merge-McpJson -Path $f
-        $r.Changed | Should -BeFalse
-        $r.Status | Should -Match 'add it manually'
-        Get-TBytes $f | Should -Be $before
-    }
-
-    It 'never lists the user-owned .vscode/mcp.json as an installer-managed (purgeable) file' {
-        $m = [regex]::Match($script:InstallerRaw, '(?s)\$managedConfigs = @\((.*?)\)')
-        $m.Groups[1].Value | Should -Not -Match 'mcp\.json'
-        $m.Groups[1].Value | Should -Match ([regex]::Escape("'.github\agent-docs\Pbiviz-Alm.ps1'"))
     }
 }
 

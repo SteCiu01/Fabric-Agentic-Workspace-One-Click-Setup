@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
   Source of assets/agent-organisation.png (README section 3.4). Render it with Render-AgentOrganisation.ps1; see README.md.
-  Team Leads and specialists mirror the installer's embedded agent manifest. No numeric prefixes in labels.
+  Team Leads and specialists mirror the organization definition (.github/agent-org/organization.json in the installer payload). No numeric prefixes in labels.
 -->
 <html lang="en">
 <head>
@@ -86,7 +86,7 @@
 </div>
 
 <div class="leads">
-  <div class="eyebrow">8 Team Leads</div>
+  <div class="eyebrow">8 Team Leads · each can also be selected as the root for its domain</div>
   <div class="cols">
     <div class="col">
       <div class="card team" style="--c:#2b8a3e">
@@ -127,7 +127,7 @@
   </div>
 </div>
 
-<div class="foot"><div class="stem"></div><div class="pill">43 delegated specialists (hidden by default)</div></div>
+<div class="foot"><div class="stem"></div><div class="pill" style="width:600px">43 specialists, dispatched by the Master or a Team Lead (not in the agent picker)</div></div>
 <!-- The renderer reads data-h to size the screenshot to the full page height. -->
 <script>document.documentElement.setAttribute('data-h', Math.ceil(document.documentElement.getBoundingClientRect().height));</script>
 </body>
