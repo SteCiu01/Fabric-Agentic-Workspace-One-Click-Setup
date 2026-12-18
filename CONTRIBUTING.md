@@ -44,8 +44,8 @@ Small tweaks are as welcome as new agent workflows or specialist agents.
    - If you changed the PowerShell script, test under Windows PowerShell 5.1
      and, if you can, PowerShell 7 or later.
    - Check an installed workspace with Installer Health:
-     `-VerifyRoot <workspace>`, and `-Full` to add the six organization
-     test suites.
+     `-VerifyRoot <workspace>`, and `-Full` to add the seven organization
+     test suites (`-Json` prints the result as JSON).
 5. **Open a pull request** against `main`.
 
 ## Code style
@@ -116,10 +116,12 @@ Locally, run one test file per Windows PowerShell 5.1 process:
 powershell -NoProfile -ExecutionPolicy Bypass -Command "Import-Module Pester; Invoke-Pester -Path '.\tests\Payload.Tests.ps1' -Output Detailed"
 ```
 
-Or run the whole folder in PowerShell 7 with Pester 5.5 or later, as CI does.
-CI checks out the full Git history: the upgrade tests in
-`tests/Lifecycle.Tests.ps1` provision the output of the v0.9.0 installer from
-its commit. Details: [tests/README.md](tests/README.md).
+Or run the whole folder in PowerShell 7 with Pester 5.5 or later. CI runs both
+ways: the whole folder in PowerShell 7, and each file in its own Windows
+PowerShell 5.1 process, as `tests/Run-Tests.bat` does. CI checks out the full
+Git history: the upgrade tests in `tests/Lifecycle.Tests.ps1` provision the
+output of the v0.9.0 installer from its commit, and without it the migration
+coverage test fails. Details: [tests/README.md](tests/README.md).
 
 ## Regenerating the diagrams
 

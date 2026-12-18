@@ -208,7 +208,7 @@ Describe 'Vendor refresh: a clone Git refuses is kept, not called a stray folder
         $step5 = [regex]::Match($script:Raw, '(?s)Show-Step 5 \$totalSteps.*?Show-Step 6 \$totalSteps').Value
         $step5 | Should -Not -BeNullOrEmpty
         foreach ($name in 'skills-for-fabric', 'power-bi-agentic-development') {
-            $step5 | Should -Match ("if \(\`$script:VendorRefreshStatus -in @\('refreshed', 'current'\)\) \{ \`$vendorSynced\['$name'\] = \`$true \}")
+            $step5 | Should -Match ("if \(\`$script:VendorRefreshStatus -in @\('refreshed', 'current'\)\) \{ \`$vendorSynced\['$name'\] = \`$true;")
             $step5 | Should -Match ("if \(\`$vendorSynced\['$name'\] -and \(Test-Path ")
         }
         @([regex]::Matches($step5, 'LastWriteTime = Get-Date')).Count | Should -Be 2

@@ -63,14 +63,31 @@ function New-SkillCatalogFixture {
 # Loads named functions from the installer source into the caller's scope (dot-source the result):
 #   . (Get-InstallerFunctionLoader 'Test-ExplicitYes', 'Read-ExplicitYes')
 # The installer itself is never executed.
+# Loads the named top-level installer functions into the caller's scope (dot-source the result). The installer's
+# containment and side-effect helpers come along (they are no-ops until a workspace root is set), and when a requested
+# function uses the organization runtime libraries (Get-Faw*, *-FawJsonc*, Read-FawJsoncFile ...), the embedded payload
+# and those libraries are loaded exactly as the installer loads them: from the verified payload, never from a workspace.
+$script:InstallerInfrastructure = @('Get-BytesSha256Hex', 'Get-ContentIntegrity', 'Get-FileIntegrity', 'ConvertTo-RelPath', 'Get-ReparseKind', 'Get-ContainmentProblem', 'Assert-SafeManagedPath', 'Add-SideEffect', 'Get-SideEffectSummary', 'Get-StopMessage')
 function Get-InstallerFunctionLoader {
-    param([Parameter(Mandatory)][string[]]$Name)
+    param([Parameter(Mandatory)][string[]]$Name, [switch]$WithRuntime)
     $ast = [System.Management.Automation.Language.Parser]::ParseFile((Get-InstallerPath), [ref]$null, [ref]$null)
+    $find = { param($n) $ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $n }, $false) | Select-Object -First 1 }
     $text = New-Object System.Text.StringBuilder
+    [void]$text.AppendLine('if (-not $script:SideEffects) { $script:SideEffects = New-Object System.Collections.Generic.List[string] }')
+    foreach ($n in @($script:InstallerInfrastructure | Where-Object { $Name -notcontains $_ })) { [void]$text.AppendLine((& $find $n).Extent.Text) }
+    $needsRuntime = [bool]$WithRuntime
     foreach ($n in $Name) {
-        $fn = $ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $n }, $false) | Select-Object -First 1
+        $fn = & $find $n
         if (-not $fn) { throw "Function $n is not defined at the top level of the installer." }
+        if ($fn.Extent.Text -match '\b(Get|Set|Add|Remove|Read|Write|Test|Enter|Exit|ConvertTo|ConvertFrom)-Faw') { $needsRuntime = $true }
         [void]$text.AppendLine($fn.Extent.Text)
+    }
+    if ($needsRuntime) {
+        foreach ($n in @('ConvertFrom-OrgPayloadText', 'Get-OrgPayloadText', 'Get-OrgPayloadLibrary') | Where-Object { $Name -notcontains $_ }) { [void]$text.AppendLine((& $find $n).Extent.Text) }
+        $libs = [regex]::Match([IO.File]::ReadAllText((Get-InstallerPath)), '(?m)^\$script:OrgRuntimeLibraries = @\([^\r\n]+\)').Value
+        [void]$text.AppendLine((Get-OrgPayloadRegionText))
+        [void]$text.AppendLine($libs)
+        [void]$text.AppendLine('foreach ($libPath in $script:OrgRuntimeLibraries) { . (Get-OrgPayloadLibrary $libPath) }')
     }
     return [scriptblock]::Create($text.ToString())
 }

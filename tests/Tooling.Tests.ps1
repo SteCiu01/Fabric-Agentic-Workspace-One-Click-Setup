@@ -149,6 +149,25 @@ Describe 'Optional configuration: only on an explicit Yes, in .mcp.json, never a
         [IO.File]::ReadAllText((Join-Path $root '.mcp.json')) | Should -Be '{ broken'
     }
 
+    It 'adds the entry as one member in place: comments and every other entry keep their bytes (JSONC)' {
+        $root = New-Ws $null $null
+        $p = Join-Path $root '.mcp.json'
+        $before = "{`n  // my servers`n  `"mcpServers`": {`n    `"mine`": { `"type`": `"stdio`", `"command`": `"my-tool`" } // keep`n  }`n}`n"
+        [IO.File]::WriteAllText($p, $before)
+        Add-NativeMcpServer $root 'FabricIQ' $script:IqUrl | Should -Be 'added FabricIQ'
+        $after = [IO.File]::ReadAllText($p)
+        $after | Should -Match '// my servers'
+        $after | Should -Match (([regex]::Escape('"mine": { "type": "stdio", "command": "my-tool" }')) + ',? // keep')
+        (ConvertFrom-FawJsonc $after).mcpServers.FabricIQ.url | Should -Be $script:IqUrl
+    }
+
+    It 'an endpoint that is already configured (also disabled, under another name) is never duplicated' {
+        $root = New-Ws @{ myIq = [ordered]@{ type = 'http'; url = $script:IqUrl; disabled = $true } } $null
+        $before = [IO.File]::ReadAllText((Join-Path $root '.mcp.json'))
+        Add-NativeMcpServer $root 'FabricIQ' $script:IqUrl | Should -Match "^already configured as 'myIq' \(disabled"
+        [IO.File]::ReadAllText((Join-Path $root '.mcp.json')) | Should -Be $before
+    }
+
     It 'never writes a credential, header or token' {
         foreach ($name in 'Invoke-RemoteMcpOffer', 'Add-NativeMcpServer', 'Move-LegacyOptionalMcp') {
             $fn = ($script:Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $false) | Select-Object -First 1).Extent.Text
@@ -184,9 +203,9 @@ Describe 'Migration of the optional entries v0.9.0 wrote into .vscode/mcp.json' 
 
     It 'leaves an unreadable deprecated file untouched' {
         $root = New-Ws $null $null
-        [IO.File]::WriteAllText((Join-Path $root '.vscode\mcp.json'), "{ // comment`n }")
+        [IO.File]::WriteAllText((Join-Path $root '.vscode\mcp.json'), "{ `"servers`": { // comment`n }")
         @(Move-LegacyOptionalMcp $root) | Should -Match 'could not be read'
-        [IO.File]::ReadAllText((Join-Path $root '.vscode\mcp.json')) | Should -Be "{ // comment`n }"
+        [IO.File]::ReadAllText((Join-Path $root '.vscode\mcp.json')) | Should -Be "{ `"servers`": { // comment`n }"
     }
 }
 

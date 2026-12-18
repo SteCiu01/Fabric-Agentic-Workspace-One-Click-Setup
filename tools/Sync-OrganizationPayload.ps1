@@ -114,7 +114,19 @@ if (-not (Test-Path -LiteralPath (Join-Path $Source '.git'))) { Write-Error "not
 $full = (Invoke-GitText @('rev-parse', '--verify', "$Commit^{commit}")).Trim()
 $tmFull = [IO.Path]::GetFullPath($TransferManifest)
 $tm = [IO.File]::ReadAllText($tmFull) | ConvertFrom-Json
-if ($tm.schema -ne 'faw-transfer-manifest/1') { Write-Error "unexpected transfer manifest schema '$($tm.schema)'"; exit 2 }
+# Two manifest formats are accepted and normalised to one record shape:
+#   faw-transfer-manifest/1            source.commit, files[] (blobSha1, sha256Raw, sha256Lf, text), summary
+#   fabric-draft2-transfer-manifest/1  pinnedCommit, manifest[] (blob, sha256, sha256Lf), counts.byClass, committed
+#                                      fingerprint and equivalence to the accepted working tree
+if ($tm.schema -eq 'fabric-draft2-transfer-manifest/1') {
+    if (-not $tm.equivalentToAccepted -or @($tm.reconciliationIssues).Count) { Write-Error 'the transfer manifest is not equivalent to the accepted organization (or records reconciliation issues)'; exit 2 }
+    $tm = [pscustomobject]@{
+        schema  = [string]$tm.schema
+        source  = [pscustomobject]@{ commit = [string]$tm.pinnedCommit; branch = [string]$tm.branch; committedFingerprintV3 = [string]$tm.committedFingerprintV3; skillsetV3 = [string]$tm.skillsetV3 }
+        summary = $tm.counts.byClass
+        files   = @($tm.manifest | ForEach-Object { [pscustomobject]@{ path = [string]$_.path; class = [string]$_.class; blobSha1 = [string]$_.blob; sha256Raw = [string]$_.sha256; sha256Lf = [string]$_.sha256Lf; text = $true } })
+    }
+} elseif ($tm.schema -ne 'faw-transfer-manifest/1') { Write-Error "unexpected transfer manifest schema '$($tm.schema)'"; exit 2 }
 if ([string]$tm.source.commit -ne $full) { Write-Error "the transfer manifest belongs to $($tm.source.commit), not $full"; exit 2 }
 $tmSha = Get-Sha256Hex ([IO.File]::ReadAllBytes($tmFull))
 
@@ -133,6 +145,8 @@ $fpV3 = Get-Fingerprint $v3; $fpSkill = Get-Fingerprint $skill
 $problems = New-Object Collections.Generic.List[string]
 if ($ExpectFingerprintV3 -and $fpV3 -ne $ExpectFingerprintV3) { $problems.Add("fingerprint v3 $fpV3 differs from the expected $ExpectFingerprintV3") }
 if ($ExpectSkillsetV3 -and $fpSkill -ne $ExpectSkillsetV3) { $problems.Add("skill-set v3 $fpSkill differs from the expected $ExpectSkillsetV3") }
+if ($tm.source.PSObject.Properties['committedFingerprintV3'] -and [string]$tm.source.committedFingerprintV3 -ne $fpV3) { $problems.Add("the transfer manifest records fingerprint v3 $($tm.source.committedFingerprintV3), the commit has $fpV3") }
+if ($tm.source.PSObject.Properties['skillsetV3'] -and [string]$tm.source.skillsetV3 -ne $fpSkill) { $problems.Add("the transfer manifest records skill-set v3 $($tm.source.skillsetV3), the commit has $fpSkill") }
 
 # ---------------------------------------------------------------- payload files
 $selected = @($tm.files | Where-Object { $_.class -in @('TRANSFER', 'TRANSFER-MERGE') })
@@ -179,7 +193,12 @@ if ($agentCount -ne $ExpectAgents) { $problems.Add("organization.json defines $a
 $capabilities = @()
 if ($CapabilityRegister) {
     $reg = [IO.File]::ReadAllText([IO.Path]::GetFullPath($CapabilityRegister)) | ConvertFrom-Json
-    $capabilities = @($reg.capabilities | ForEach-Object { [ordered]@{ id = [string]$_.id; name = [string]$_.name; qualifiedAt = [string]$_.b3a.checkpoint } })
+    # A capability is qualified at -Commit when its latest qualification names the commit, or names a working tree
+    # whose fingerprint v3 equals this commit's (the accepted tree was committed byte for byte).
+    $capabilities = @($reg.capabilities | ForEach-Object {
+        $at = [string]$_.b3a.checkpoint
+        if ($_.PSObject.Properties['b7ac'] -and ([string]$_.b7ac.worktreeFingerprint) -match '^([0-9a-f]{16})\b') { $at = if ($Matches[1] -eq $fpV3) { $full } else { "worktree $($Matches[1])" } }
+        [ordered]@{ id = [string]$_.id; name = [string]$_.name; qualifiedAt = $at } })
     $notHere = @($capabilities | Where-Object { $_.qualifiedAt -ne $full })
     if ($notHere.Count) { $problems.Add("$($notHere.Count) capabilities are not recorded as qualified at $full") }
     $capabilities = @($capabilities | ForEach-Object { [ordered]@{ id = $_.id; name = $_.name } })

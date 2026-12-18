@@ -9,12 +9,8 @@
 BeforeAll {
     . "$PSScriptRoot/Manifest.Helpers.ps1"
     $script:Installer = Get-InstallerPath
-    $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:Installer, [ref]$null, [ref]$null)
-    foreach ($name in 'ConvertFrom-JsonLenient', 'Merge-JsonSettings', 'Merge-CodeWorkspace', 'Write-ManagedFile') {
-        $fn = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true) | Select-Object -First 1
-        $fn | Should -Not -BeNullOrEmpty -Because "$name must exist in the installer"
-        Invoke-Expression $fn.Extent.Text
-    }
+    # The installer's functions, with the organization runtime libraries they use (JSONC reading and in-place edits).
+    . (Get-InstallerFunctionLoader 'ConvertFrom-JsonLenient', 'Merge-JsonSettings', 'Merge-CodeWorkspace', 'Write-ManagedFile')
     $script:Root = Join-Path ([System.IO.Path]::GetTempPath()) ("fabric_update_" + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $script:Root | Out-Null
     $script:Utf8 = New-Object System.Text.UTF8Encoding($false)
@@ -54,14 +50,108 @@ Describe 'Merge-JsonSettings (settings.json survives the installer)' {
         $p = Join-Path $script:Root '.vscode\settings.json'
         New-Item -ItemType Directory -Path (Split-Path $p) -Force | Out-Null
         [IO.File]::WriteAllText($p, "{`n  // mine`n  `"editor.fontSize`": 15,`n}`n", $script:Utf8)
-        Merge-JsonSettings $p @{ 'chat.subagents.allowInvocationsFromSubagents' = $true }
-        $s = Get-Content $p -Raw | ConvertFrom-Json
+        Merge-JsonSettings $p @{ 'chat.subagents.allowInvocationsFromSubagents' = $true } | Out-Null
+        [IO.File]::ReadAllText($p) | Should -Match '// mine' -Because 'the comment is kept'
+        $s = ConvertFrom-JsonLenient ([IO.File]::ReadAllText($p))
         $s.'editor.fontSize' | Should -Be 15
         $s.'chat.subagents.allowInvocationsFromSubagents' | Should -BeTrue
         Test-Path "$p.bak" | Should -BeFalse -Because 'JSONC is valid input, not a malformed file'
     }
+
+    It 'adds missing settings in place: comments, order and your own values are kept' {
+        $p = Join-Path $script:Root '.vscode\settings-inplace.json'
+        [IO.File]::WriteAllText($p, "{`n  // my editor`n  `"task.allowAutomaticTasks`": `"off`",`n  `"search.exclude`": { `"mine/`": true }`n}`n", $script:Utf8)
+        $r = Merge-JsonSettings $p @{ 'task.allowAutomaticTasks' = 'on'; 'git.ignoreLimitWarning' = $true; 'search.exclude' = @{ 'skills-for-fabric/' = $true } }
+        $r.status | Should -Be 'merged'
+        $r.kept | Should -Be @('task.allowAutomaticTasks') -Because 'a value you set is never overwritten'
+        $text = [IO.File]::ReadAllText($p)
+        $text | Should -Match '// my editor'
+        $s = ConvertFrom-JsonLenient $text
+        $s.'task.allowAutomaticTasks' | Should -Be 'off'
+        $s.'git.ignoreLimitWarning' | Should -BeTrue
+        $s.'search.exclude'.'mine/' | Should -BeTrue
+        $s.'search.exclude'.'skills-for-fabric/' | Should -BeTrue
+    }
+
+    It 'leaves a settings file it cannot read safely exactly as it is (no fresh start, no .bak)' {
+        $p = Join-Path $script:Root '.vscode\settings-broken.json'
+        [IO.File]::WriteAllText($p, '{ "a": ', $script:Utf8)
+        $r = Merge-JsonSettings $p @{ 'git.ignoreLimitWarning' = $true }
+        $r.status | Should -Be 'refused'
+        [IO.File]::ReadAllText($p) | Should -Be '{ "a": '
+        Test-Path "$p.bak" | Should -BeFalse
+    }
 }
 
+Describe 'Power BI project ignore rules (.pbi): the broad rule an earlier setup wrote is replaced, yours is kept' {
+    BeforeAll {
+        . (Get-InstallerFunctionLoader 'Merge-OrgGitIgnore', 'Remove-InstallerOwnedPbiRule', 'Add-GitIgnoreRules', 'Write-AtomicText', 'Write-AtomicBytes')
+        function Backup-BeforeChange([string]$RelPath) { }
+        $script:PayloadIgnore = (Get-OrgPayloadFileText '.gitignore')
+        function New-IgnoreWs([string]$Text) {
+            $ws = Join-Path $script:Root ('gi-' + [guid]::NewGuid().ToString('N').Substring(0, 6))
+            New-Item -ItemType Directory -Path $ws -Force | Out-Null
+            if (-not [string]::IsNullOrEmpty($Text)) { [IO.File]::WriteAllText((Join-Path $ws '.gitignore'), $Text) }
+            return $ws
+        }
+        function Test-Ignored([string]$Ws, [string]$Rel) {
+            if (-not (Test-Path -LiteralPath (Join-Path $Ws '.git'))) { $null = & git -C $Ws init -q 2>&1 }
+            $null = & git -C $Ws check-ignore -q --no-index -- $Rel 2>&1
+            return ($LASTEXITCODE -eq 0)
+        }
+    }
+
+    It 'the payload rules are the two per-machine PBIP files, *.pbicache, and no broad .pbi/ rule' {
+        $script:PayloadIgnore | Should -Match '(?m)^\*\*/\.pbi/localSettings\.json$'
+        $script:PayloadIgnore | Should -Match '(?m)^\*\*/\.pbi/cache\.abf$'
+        $script:PayloadIgnore | Should -Match '(?m)^\*\.pbicache$'
+        $script:PayloadIgnore | Should -Not -Match '(?m)^\s*/?(\*\*/)?\.pbi/?\s*$'
+        $script:PayloadIgnore | Should -Not -Match '_acceptance'
+    }
+
+    It 'an installer-written "# Fabric local cache" block loses only its .pbi/ line; project files under .pbi stay visible' {
+        $ws = New-IgnoreWs "node_modules/`r`n`r`n# Fabric local cache`r`n.pbi/`r`n*.pbicache`r`n"
+        $r = Merge-OrgGitIgnore $ws $script:PayloadIgnore
+        $r.pbiRuleRetired | Should -BeTrue
+        $r.userPbiRule | Should -BeFalse
+        $text = [IO.File]::ReadAllText((Join-Path $ws '.gitignore'))
+        $text | Should -Not -Match '(?m)^\.pbi/\s*$'
+        $text | Should -Match '(?m)^node_modules/'
+        $text | Should -Match '(?m)^\*\.pbicache'
+        Test-Ignored $ws 'Sales.SemanticModel/.pbi/localSettings.json' | Should -BeTrue
+        Test-Ignored $ws 'Sales.Report/.pbi/cache.abf' | Should -BeTrue
+        Test-Ignored $ws 'Sales.SemanticModel/.pbi/editorSettings.json' | Should -BeFalse -Because 'project content stays visible to Git'
+        Test-Ignored $ws 'Sales.Report/.pbi/unappliedChanges.json' | Should -BeFalse
+        Test-Ignored $ws 'x.pbicache' | Should -BeTrue
+    }
+
+    It 'a .pbi/ rule you wrote yourself is kept and reported, never removed' {
+        $ws = New-IgnoreWs "# my rules`r`n.pbi/`r`nbuild/`r`n"
+        $r = Merge-OrgGitIgnore $ws $script:PayloadIgnore
+        $r.pbiRuleRetired | Should -BeFalse
+        $r.userPbiRule | Should -BeTrue
+        [IO.File]::ReadAllText((Join-Path $ws '.gitignore')) | Should -Match '(?m)^# my rules\r?\n\.pbi/'
+        [IO.File]::ReadAllText((Join-Path $ws '.gitignore')) | Should -Match '(?m)^\*\*/\.pbi/localSettings\.json'
+    }
+
+    It 'a "# Fabric local cache" block holding a rule of yours is not taken for the installer''s' {
+        $ws = New-IgnoreWs "# Fabric local cache`r`n.pbi/`r`n*.pbicache`r`nmy-cache/`r`n"
+        (Merge-OrgGitIgnore $ws $script:PayloadIgnore).pbiRuleRetired | Should -BeFalse
+        [IO.File]::ReadAllText((Join-Path $ws '.gitignore')) | Should -Match '(?m)^\.pbi/'
+    }
+
+    It 'an existing but empty .gitignore receives the rules (it is not taken as already holding them)' {
+        $ws = New-IgnoreWs 'x'; [IO.File]::WriteAllText((Join-Path $ws '.gitignore'), '')
+        (Merge-OrgGitIgnore $ws $script:PayloadIgnore).status | Should -Be 'merged'
+        [IO.File]::ReadAllText((Join-Path $ws '.gitignore')) | Should -Match '(?m)^\*\*/\.pbi/cache\.abf'
+    }
+
+    It 'a re-run is idempotent' {
+        $ws = New-IgnoreWs $null
+        (Merge-OrgGitIgnore $ws $script:PayloadIgnore).status | Should -Be 'written'
+        (Merge-OrgGitIgnore $ws $script:PayloadIgnore).status | Should -Be 'current'
+    }
+}
 Describe 'Merge-CodeWorkspace (session workspace is merged, not rebuilt)' {
 
     It 'preserves user-added roots and settings from an existing session file' {

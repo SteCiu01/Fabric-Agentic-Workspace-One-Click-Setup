@@ -508,6 +508,6 @@ Invoke-VendorRefreshWithHold $Root 'skills-for-fabric' | ConvertTo-Json -Depth 4
         # A second run is stable, and -VerifyRoot still passes: the state file is not a hashed managed file.
         (Invoke-E2ERefresh).status | Should -Be 'held'
         & cmd /c ('powershell.exe -NoProfile -ExecutionPolicy Bypass -File "{0}" -VerifyRoot "{1}" < NUL' -f $script:Installer, $script:E2E) 2>&1 | Out-Null
-        $LASTEXITCODE | Should -Be 0
+        $LASTEXITCODE | Should -BeIn @(0, 3) -Because 'integrity is verified (1 would be an integrity failure); operational readiness such as folder trust is not the subject here'
     }
 }

@@ -9,35 +9,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 The organization now runs in the Copilot runtime in VS Code, generated on your machine from a qualified, commit-pinned source.
 
-**Upgrading:** Re-run the v0.10.0 setup on the same folder. If setup stops (exit code 3), resolve what it names: move foreign agent files, make `.mcp.json` or `.vscode/mcp.json` plain JSON, or rename a server entry that uses a managed name. Trust the workspace root when asked, quit VS Code completely once, then start a new Copilot session at the root with Folder isolation and select **000 - Fabric Workspace Master** or a Team Lead.
+**Upgrading:** Re-run the v0.10.0 setup on the same folder. Setup checks the workspace before it changes anything. If it lists files you changed, your own `.vscode/tasks.json` or agent files the organization does not define, answer its one question `Apply these changes? (y/N)`, or run with `-Repair`. If it stops (exit code 3), resolve what it names, for example a server entry that uses a managed name. Then close VS Code, trust the workspace root with the command setup prints, and start a new Copilot session at the root with Folder isolation and select **000 - Fabric Workspace Master** or a Team Lead.
 
 ### Added
 
-- Support for the Copilot runtime in VS Code with Folder isolation; qualified with Copilot runtime 1.0.73 and VS Code 1.131.0. Other runtime versions report **RECERTIFY**.
-- The organization is reproduced from an embedded payload pinned to one qualified commit and verified before anything is written; the 54 agents are generated on your machine and must pass the organization's validator.
+- Support for the Copilot runtime in VS Code with Folder isolation; qualified with Copilot runtime 1.0.73 and VS Code 1.131.0. **QUALIFIED** needs both the runtime and its VS Code host on record; a qualified runtime on another VS Code version reports **HOST UNRECORDED**, another runtime version **RECERTIFY**, and no runtime or an ambiguous set of builds **RUNTIME UNKNOWN**.
+- The organization is reproduced from an embedded payload of 148 files, pinned to one qualified commit and verified before anything is written; the 54 agents are generated on your machine and must pass the organization's validator.
 - Native MCP configuration in the workspace-root `.mcp.json`, with exact tool grants per agent: Microsoft Learn, a read-only Fabric MCP instance for the Team Leads and read-only specialists, and one `pbiviz-<key>` server per PBIVIZ project you list.
-- Copilot runtime folder trust onboarding: setup explains what will be trusted and starts the trust tool only on your Yes; the tool writes only after you type `YES`.
+- Copilot runtime folder trust onboarding through the documented `trustedFolders` setting: the owner tool adds exactly the workspace root after you type `YES`, keeps your other settings and comments, and needs no Node.js. While VS Code or a Copilot CLI session runs, setup defers the step, closes nothing and prints the command to finish it.
 - Governance hook in enforce mode: root identity, routes, protected paths, Lead write guard and authorization gate. It is defence in depth, not a security boundary.
+- Governance activation through a validated candidate: the organization is validated with the new binding before it replaces the active one in one step, and an interruption leaves the previous binding in place. Setup then runs the registered commands directly and records the result; this is not proof that the Copilot Agent Host invokes them.
 - Approval on demand: the root collects every operation that needs approval into one request; you answer `APPROVE FAW-<n>` or `REJECT FAW-<n>`. Literal `APPROVED:<ACTION>:<target>` tokens still work.
 - Optional `OWNER AUTHORIZATION` block for a campaign authorized in advance, limited to items the run creates in one container; `REVOKE <label>` or `REVOKE ALL` ends it.
 - Power BI approvals are bound to the model of the named connection. Fabric MCP's own consent prompts stay separate; a cancelled prompt returns `NEEDS APPROVAL`, never a route change.
 - Engineering windows (`Install-GovernanceHooks.ps1 -EngineeringHours <n>` or `-EngineeringSession`) for maintenance with the default agent.
 - Adaptive routes (DIRECT, FAST PATH, TEAM, CROSS-TEAM, DESIGNED, QA) with bounded delegation and a model class per role.
-- Installer Health with READY, READY AFTER RESTART, ACTION REQUIRED, RECERTIFY, READY WITH WARNING and NOT READY; `-VerifyRoot <workspace>` checks a workspace read-only, and `-Full` also runs the six organization test suites.
-- A backup of every file a run changes, `-Rollback <workspace>` (optionally `-BackupId <id>`) and `-Repair`; an interrupted run is completed by the next one. A backup set with a path outside the workspace is not applied at all.
+- Installer Health in three parts (integrity, governance and runtime readiness, integrations) with one status: READY, READY WITH WARNING, READY AFTER RESTART, HOST UNRECORDED, RECERTIFY, RUNTIME UNKNOWN, ACTION REQUIRED, NOT VERIFIED or NOT READY. `-VerifyRoot <workspace>` checks a workspace read-only, `-Full` also runs the seven organization test suites and counts each result by kind (only PASS is a pass; the MCP integration suite is reported as a missing prerequisite when the Fabric MCP or Power BI modeling extension is absent), and `-Json` prints the result as JSON. Exit codes: 0 ready, 1 not ready or not verified, 2 no readable manifest, 3 verified but not ready to use.
+- A protected backup of every file a run changes, `-Rollback <workspace>` (optionally `-BackupId <id>`) and `-Repair`; an interrupted run is completed by the next one. Rollback verifies the whole backup set before it changes anything and keeps a recovery record, so a rollback stopped by a locked file is finished by running it again.
+- One installation or rollback at a time per workspace; a second run stops with exit code 3.
 - Running setup again on a moved or copied workspace repairs it: the governance hook is rewritten for the new folder once the organization passes validation.
-- Setup preflight: stops with nothing changed (exit code 3) on foreign agent files, an `.mcp.json` or `.vscode/mcp.json` that is not plain JSON, or a user entry under a managed server name.
+- Setup preflight, right after the Step 1 questions and before anything is installed, cloned or written: it verifies the payload, refuses managed folders that are junctions or symbolic links, checks MCP ownership and asks one decision about your files. When it stops (exit code 3), nothing was changed, or the earlier changes of that run are listed.
 
 ### Changed
 
 - Steps 6–8 are now *Writing Organization Sources*, *Generating the Agent Organization* and *Configuration, Governance and Trust*. The Fabric IQ and Data Warehouse questions moved to Step 7 and write to `.mcp.json`.
-- VS Code 1.131.0 or later is required. Node.js is also used by the MCP launchers and the folder trust tool.
-- Organization tools run with `-ExecutionPolicy RemoteSigned`; only the `.bat` launcher starts setup with a one-process `Bypass`.
-- On upgrade, managed files you changed are replaced by the qualified version and your copy is kept as `<file>.user-<time>`. Only entries setup wrote move from `.vscode/mcp.json` to `.mcp.json`.
-- The installed manifest uses schema 2; Installer Health also reads a v0.9.0 manifest.
+- VS Code 1.131.0 or later is required. Node.js is also used by the MCP launchers.
+- Organization tools and the governance hook run with `-ExecutionPolicy RemoteSigned`; only the `.bat` launcher starts setup with a one-process `Bypass`. The README describes how to run setup with `RemoteSigned` instead.
+- On upgrade and re-run, managed files you changed are replaced only with your consent (`Apply these changes? (y/N)` or `-Repair`); your copy is then kept as `<file>.user-<time>`. Declined, they stay as they are and Installer Health reports NOT READY. Only entries setup wrote move from `.vscode/mcp.json` to `.mcp.json`.
+- `.mcp.json`, `.vscode/mcp.json` and `.vscode/settings.json` are read as JSONC and changed in place: comments, order and your values are kept. A file that cannot be read safely is never rewritten. `.vscode/tasks.json` is written only when absent or still the file setup wrote.
+- Setup refuses junctions and symbolic links inside the workspace for every file it writes, backs up, restores or removes.
+- The installed manifest uses schema 2; Installer Health reports a v0.9.0 manifest as NOT VERIFIED until you run the v0.10.0 setup.
 - House skills load natively from `.github/skills/`; agents read the vendor catalogs by their original paths.
 - The default Copilot agent is blocked in the workspace outside an engineering window.
-- The organization's `.gitignore` rules now ignore whole `.pbi/` folders and `*.pbicache` files in the outer repository.
+- Power BI project ignore rules: only `**/.pbi/localSettings.json`, `**/.pbi/cache.abf` and `*.pbicache` are ignored, so `editorSettings.json` and `unappliedChanges.json` stay visible to Git. The broad `.pbi/` rule an earlier setup wrote under `# Fabric local cache` is replaced; a `.pbi/` rule you wrote is kept and reported.
+
+### Fixed
+
+- An existing but empty `.gitignore` now receives the organization's rules.
 
 ### Removed
 
@@ -148,7 +156,7 @@ The agent team now works however the workspace folder is opened — *File > Open
 
 ### Added
 
-- **User-level enablement (Step 8, default Yes):** the nested-dispatch flag and the workspace-relative skill folders are added to the VS Code user `settings.json`, edited in place with comments, formatting and BOM preserved. Its effect is described in [README Step 8](README.md#step-8-of-9--writing-configuration-files).
+- **User-level enablement (Step 8, default Yes):** the nested-dispatch flag and the workspace-relative skill folders are added to the VS Code user `settings.json`, edited in place with comments, formatting and BOM preserved. Its effect is described in [README Step 8](https://github.com/SteCiu01/Fabric-Agentic-Workspace-One-Click-Setup/blob/v0.7.2/README.md#step-8-of-9--writing-configuration-files) of that release.
 - **Status reporting** of the settings scope in effect, and a `GENERATED` timestamp so an outdated status block is never presented as current.
 - The Master can add the setting to the open workspace file after `APPROVED:EDIT:<file>`.
 

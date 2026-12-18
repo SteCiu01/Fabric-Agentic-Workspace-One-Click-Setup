@@ -73,3 +73,34 @@ jobs:
         with:
           name: pester-results
           path: testresults.xml
+
+  pester-ps51:
+    name: Pester (Windows / Windows PowerShell 5.1, one process per file)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Pester v5 for Windows PowerShell
+        shell: powershell
+        run: |
+          Set-PSRepository -Name PSGallery -InstallationPolicy Trusted
+          Install-Module Pester -MinimumVersion 5.5.0 -Force -SkipPublisherCheck -Scope CurrentUser
+
+      - name: Run tests (as Run-Tests.bat does locally)
+        shell: powershell
+        run: |
+          $failed = 0; $lines = @()
+          foreach ($f in Get-ChildItem -Path .\tests -Filter '*.Tests.ps1') {
+            $out = Join-Path $env:RUNNER_TEMP ($f.BaseName + '.json')
+            & powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -Command "Import-Module Pester -MinimumVersion 5.5.0; `$c = New-PesterConfiguration; `$c.Run.Path = '$($f.FullName)'; `$c.Run.PassThru = `$true; `$c.Output.Verbosity = 'Normal'; `$r = Invoke-Pester -Configuration `$c; [IO.File]::WriteAllText('$out', (@{ passed = `$r.PassedCount; failed = `$r.FailedCount; skipped = `$r.SkippedCount; notRun = `$r.NotRunCount; total = `$r.TotalCount; result = [string]`$r.Result } | ConvertTo-Json)); if (`$r.Result -ne 'Passed') { exit 1 }"
+            if ($LASTEXITCODE -ne 0) { $failed++ }
+            $j = if (Test-Path $out) { Get-Content $out -Raw | ConvertFrom-Json } else { $null }
+            $lines += if ($j) { "$($f.Name): passed=$($j.passed) failed=$($j.failed) skipped=$($j.skipped) notRun=$($j.notRun) total=$($j.total)" } else { "$($f.Name): NO RESULT (the run did not start)" }
+          }
+          $summary = "Windows PowerShell $($PSVersionTable.PSVersion)`n" + ($lines -join "`n")
+          Write-Host $summary
+          "### Pester results (Windows PowerShell 5.1)`n`n``````n$summary`n``````" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          if ($failed) { exit 1 }

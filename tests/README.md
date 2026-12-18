@@ -23,14 +23,17 @@ process, from the repository root:
 powershell -NoProfile -ExecutionPolicy Bypass -Command "Import-Module Pester; Invoke-Pester -Path '.\tests\Payload.Tests.ps1' -Output Detailed"
 ```
 
-**The whole folder in PowerShell 7**, as CI does:
+**The whole folder in PowerShell 7**, as the first CI job does:
 
 ```powershell
 pwsh -NoProfile -Command "Import-Module Pester -MinimumVersion 5.5.0; Invoke-Pester -Path '.\tests' -Output Detailed"
 ```
 
-`Run-Tests.bat` in this folder runs every test file in its own Windows PowerShell process
-(`-ExecutionPolicy RemoteSigned`). It ends with `RESULT: PASSED - no test failed ...`, or
+PowerShell 7 may not be installed on your machine; the per-file Windows PowerShell 5.1 runs above
+and `Run-Tests.bat` need only Windows PowerShell.
+
+`Run-Tests.bat` in this folder runs every test file in its own Windows PowerShell 5.1 process
+(`-ExecutionPolicy RemoteSigned`), as the second CI job does. It ends with `RESULT: PASSED - no test failed ...`, or
 `RESULT: FAILED` when a test failed or a run did not start, and its exit code is 0 only when no
 test in any file failed.
 
@@ -52,7 +55,9 @@ Expect no failed test. `PBIVIZ.Alm.Tests.ps1` is the longest file.
   or later).
 - Git 2.28 or later. Several files create repositories under TEMP.
 - **The full Git history.** The upgrade tests in `Lifecycle.Tests.ps1` provision the output of the
-  actual v0.9.0 installer from its commit; in a shallow clone they are skipped.
+  actual v0.9.0 installer from its commit. Without that commit, the test *Mandatory migration
+  coverage* fails, so the upgrade cases are never skipped silently. Set `FAW_ALLOW_MISSING_V090=1`
+  only to waive that coverage on purpose for one run.
 - Node.js on PATH for the PBIVIZ build tests (the stand-in CLI is a Node script).
 - No administrator rights, no network and no real remote. What a test creates, it creates under
   TEMP and removes afterwards.
@@ -64,9 +69,9 @@ Expect no failed test. `PBIVIZ.Alm.Tests.ps1` is the longest file.
 
 A test skips itself when its precondition is missing. Pester counts it as skipped, not failed.
 
-- `Lifecycle.Tests.ps1`: the upgrade cases need the v0.9.0 commit in the local history.
-- `Trust.Tests.ps1`: the trust tool's `-Check` case needs a Copilot runtime installed with VS Code
-  and Node.js.
+- `Lifecycle.Tests.ps1`: the upgrade cases need the v0.9.0 commit in the local history; without it
+  *Mandatory migration coverage* fails unless `FAW_ALLOW_MISSING_V090=1` waives it. The junction
+  cases are skipped as environment-blocked where junctions cannot be created.
 - `Consent.Tests.ps1`: the PowerShell 7 end-of-input case needs `pwsh`.
 - `BusinessRepo.Tests.ps1`: the precondition case is skipped where Git already checks out paths
   beyond 260 characters without `core.longpaths`.
@@ -74,28 +79,29 @@ A test skips itself when its precondition is missing. Pester counts it as skippe
 
 ### Continuous integration
 
-GitHub Actions (`.github/workflows/validate.yml`) runs the whole folder on `windows-latest` with
-PowerShell 7 and Pester 5.5.0 or later, on every push and pull request that touches the installer,
-`tools/`, the tests, the documents it lists or the maintainer tooling in `.github/`. It checks out
-the full history (`fetch-depth: 0`) and publishes the counts as a job summary.
+GitHub Actions (`.github/workflows/validate.yml`) runs on `windows-latest` with Pester 5.5.0 or
+later, on every push and pull request that touches the installer, `tools/`, the tests, the
+documents it lists or the maintainer tooling in `.github/`. It has two jobs: the whole folder in
+PowerShell 7, and each test file in its own Windows PowerShell 5.1 process, as `Run-Tests.bat`
+does. Both check out the full history (`fetch-depth: 0`) and publish the counts as a job summary.
 
 ## Test files
 
 | File | What it guards |
 |------|----------------|
 | `Payload.Tests.ps1` | The embedded organization payload: it decodes to exactly the recorded bytes and hashes, agrees with `tools/payload-manifest.json`, embeds only allowlisted paths, does not depend on the installer's line endings, and a damaged payload stops the installer before it writes anything. |
-| `Lifecycle.Tests.ps1` | The installed product on real files: clean install (54 agents generated and validated, native `.mcp.json`, governance hook after validation, schema-2 manifest last, honest readiness), preflight stops, re-run idempotency, Installer Health (never READY without Node.js), upgrade from the real v0.9.0 output, kept user edits, repair, an interrupted run resumed, rollback, a moved workspace repaired by running setup again, and backup sets and resume records trusted only inside the workspace (an altered backup set is not applied at all). |
-| `Trust.Tests.ps1` | Copilot runtime folder trust: the trust state is read only (a sibling folder whose name is a prefix of the root does not count), onboarding is never automatic (a declined confirmation grants nothing, RECERTIFY or a missing Node.js offers nothing, a parent trust is left alone), a VS Code installed outside the standard folders is found through the `code` command on PATH, and the owner tool refuses redirected input and unsafe roots. Uses a private Copilot home only. |
+| `Lifecycle.Tests.ps1` | The installed product on real files: clean install (54 agents generated and validated, native `.mcp.json`, governance hook after validation, schema-2 manifest last, honest readiness), preflight stops, re-run idempotency, Installer Health (never READY without Node.js; the complete inventory is checked against the embedded payload, a modified verification script is never run, `-Json`), mandatory migration coverage, upgrade from the real v0.9.0 output (stops without consent at the one decision, `-Repair` authorizes it), kept user edits, repair, an interrupted run resumed, governance interruptions at `binding-inspected`, `binding-candidate` (an abrupt end) and `validated` completed by the next run, rollback, rollback prevalidation (a missing or corrupted later entry, duplicates), a rollback recovery record on a locked file, junction refusal by setup and rollback, your own `tasks.json` kept, a JSONC legacy MCP file kept byte for byte, a second run stopped by the lock, a damaged resume set replaced by a new one, a moved workspace repaired by running setup again, and backup sets and resume records trusted only inside the workspace. |
+| `Trust.Tests.ps1` | Copilot runtime folder trust: the trust state is read only (a sibling folder whose name is a prefix of the root does not count). Onboarding: already trusted, inherited through a parent, a malformed configuration, **DEFERRED** while a runtime runs with nothing started, the owner tool started once (a declined `YES` grants nothing), exit 7 recorded as deferred, a success without the exact entry not counted, no Node.js or qualification gate, a modified trust tool never started. Runtime qualification: QUALIFIED, COMPATIBLE, RECERTIFY, UNKNOWN (none found or ambiguous), and the running build decides. A VS Code installed outside the standard folders is found through the `code` command on PATH, and the owner tool refuses unsafe roots, reports with `-Check` and refuses redirected input, without a runtime or Node.js. Uses a private Copilot home only. |
 | `Consent.Tests.ps1` | Only a typed Yes installs or updates software; an unanswered question does not. |
 | `Step1Prompts.Tests.ps1` | The Step 1 folder questions handle every answer, and a prompt test cannot install anything. |
 | `PythonDetection.Tests.ps1` | Python and the optional CLIs are detected without a hang or a needless reinstall. |
 | `SetupHonesty.Tests.ps1` | The installer reports skipped steps, Git refusals and broken tools as what they are. |
-| `UpdateSafety.Tests.ps1` | A re-run keeps what the user owns (settings, JSONC files, own content) and removes only what setup shipped. |
+| `UpdateSafety.Tests.ps1` | A re-run keeps what the user owns and removes only what setup shipped: `.vscode/settings.json` is merged in place with your comments and values kept, an unreadable one is left untouched, JSONC files are read leniently, and the Power BI ignore rules replace only the installer's broad `.pbi/` rule (checked with `git check-ignore` on representative paths), also in an empty `.gitignore`. |
 | `BusinessRepo.Tests.ps1` | Business repository branches are mirrored as worktrees, also with paths beyond 260 characters. |
 | `VendorClone.Tests.ps1` | Refreshing a vendor skill clone brings it to upstream and touches no other repository. |
 | `SkillCompat.Tests.ps1` | An upstream change that breaks a skill path the agents read holds the whole catalog at a compatible commit; covers the installer preflight, the maintenance refresh and the shipped `Skill-Compat.ps1`. |
 | `SessionStatus.Tests.ps1` | The shipped status script reports the workspace correctly and offline, including the honest MCP and trust lines. |
-| `Tooling.Tests.ps1` | MCP and CLI rules: the optional Fabric IQ and Data Warehouse servers are detected by URL, added only on an explicit Yes, migrated from v0.9.0 only when positively identified, and granted to named agents only; SQL permission classes; the three Tabular Editor products stay separate; detect-only tools are never installed. |
+| `Tooling.Tests.ps1` | MCP and CLI rules: the optional Fabric IQ and Data Warehouse servers are detected by URL, added only on an explicit Yes as one entry inserted in place (never a duplicate endpoint), migrated from v0.9.0 only when positively identified, and granted to named agents only; SQL permission classes; the three Tabular Editor products stay separate; detect-only tools are never installed. |
 | `AiReadiness.Tests.ps1` | The `fabric-ai-readiness` skill separates what agents change, draft and leave to a person, and only the semantic model team is routed to it. |
 | `Housekeeping.Tests.ps1` | The working-files helper previews, moves and restores files without losing one; every safety rule has a negative control. |
 | `Pipeline.Tests.ps1` | The offline pipeline check blocks unsafe definitions and never claims more than it checked; the `fabric-pipelines` skill shares its contract. |
@@ -136,8 +142,9 @@ installer functions in-process from the parsed script and start no installer.
 
 ## The organization suites
 
-The organization ships six suites of its own in `.github/agent-org/tests/`: organization,
-governance hook, authorization, housekeeping classifier, MCP integrations and pipeline validator.
+The organization ships seven suites of its own in `.github/agent-org/tests/`: organization,
+governance hook, authorization, folder trust, housekeeping classifier, MCP integrations and
+pipeline validator.
 They are not part of this folder. Run them from an installed workspace:
 
 ```powershell
@@ -159,8 +166,10 @@ now checked by the organization's validator (run by setup and by Installer Healt
 
 `Manifest.Helpers.ps1` is not a test; most test files load it. It locates the installer, decodes
 the payload (`Get-OrgPayload`, `Get-OrgPayloadFileText`), loads installer functions from the
-parsed script, builds the skill-catalog fixture and starts the installer only through
-`Invoke-InstallerProvision` and `Invoke-InstallerPromptCheck`.
+parsed script with `Get-InstallerFunctionLoader` (together with the containment and side-effect
+helpers they use and, when needed, the organization runtime libraries from the payload), builds
+the skill-catalog fixture and starts the installer only through `Invoke-InstallerProvision` and
+`Invoke-InstallerPromptCheck`.
 
 `tests/fixtures/` holds recorded input:
 

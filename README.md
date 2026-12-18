@@ -83,10 +83,10 @@ The installer **stops** when Git or VS Code is missing. It **asks** before every
 | | Item | Where to get it | Notes |
 |---|---|---|---|
 | ✅ Required | **VS Code 1.131.0+** | [code.visualstudio.com](https://code.visualstudio.com) | The installer stops on an older version. |
-| ✅ Required | **GitHub Copilot** in VS Code | VS Code marketplace | Agents run in the Copilot runtime that VS Code ships ([3.3](#33-supported-runtime-and-portability)). The installer reads its version: 1.0.73 is qualified, any other version is reported as **RECERTIFY**. |
+| ✅ Required | **GitHub Copilot** in VS Code | VS Code marketplace | Agents run in the Copilot runtime that VS Code ships ([3.3](#33-supported-runtime-and-portability)). The installer reads its version: 1.0.73 with VS Code 1.131.0 is qualified; any other runtime version is reported as **RECERTIFY**. |
 | ✅ Required | **Git** | [git-scm.com](https://git-scm.com) | Also clones the skill repositories, so no npm or administrator rights are needed. |
 | ✅ Required | **[Microsoft Fabric extension](https://marketplace.visualstudio.com/items?itemName=fabric.vscode-fabric)** | `code --install-extension fabric.vscode-fabric` | Pulls and pushes Fabric items. The installer warns when it is missing and continues. |
-| 👍 Recommended | **Node.js on PATH** | [nodejs.org](https://nodejs.org) (LTS) | Starts the MCP launchers in `.mcp.json` and the folder-trust tool. Without it those servers are configured but not available, and trust is not offered. Reported in Step 2, never installed. |
+| 👍 Recommended | **Node.js on PATH** | [nodejs.org](https://nodejs.org) (LTS) | Starts the MCP launchers in `.mcp.json`. Without it those servers are configured but not available. Reported in Step 2, never installed. |
 | 👍 Recommended | **[TMDL extension](https://marketplace.visualstudio.com/items?itemName=analysis-services.tmdl)** | `code --install-extension analysis-services.tmdl` | Syntax highlighting and validation for `.tmdl`. The installer reminds you. |
 | 💡 Nice to have | **[Fabric Data Engineer Remote](https://marketplace.visualstudio.com/items?itemName=synapsevscode.vscode-synapse-remote)** | `code --install-extension synapsevscode.vscode-synapse-remote` | Runs notebook cells against remote Spark. Not checked by the installer. |
 | 🔎 Custom visuals only | **Node.js 20.19+ and npm** | [nodejs.org](https://nodejs.org) (LTS) | Each visual uses its own project-local `powerbi-visuals-tools`; a global `pbiviz` is not required. |
@@ -124,7 +124,7 @@ A **No** is not remembered: a missing tool is offered again on the next run.
 - The 54 agents in `.github/agents/`, generated on your machine from the organization sources.
 - `.mcp.json` at the workspace root (machine-local, git-ignored): the servers setup manages, and the optional remote servers you said Yes to. Your own entries are kept.
 - The governance hook `.github/hooks/fabric-governance.json` (machine-local, git-ignored). Your own hook files are kept.
-- `.vscode/settings.json` (editor and Git settings, merged) and `.vscode/tasks.json`.
+- `.vscode/settings.json` (editor and Git settings, merged in place) and `.vscode/tasks.json` (only when you have none, or it is still the one setup wrote).
 - `.gitignore` and `.gitattributes`: merged. Your lines are kept and only the missing rules are added.
 - `0 - Team of Agents Local Files/` (git-ignored): where the agents keep their working files. Existing content in a folder of that name is never moved or removed. A root `scripts/` folder is never moved or emptied; it is added to `.gitignore` only when it exists and holds nothing tracked.
 - `.github/agent-docs/local/` (git-ignored): the install state, the tool inventory, your local mappings and, before each run changes anything, a backup of every file the run will change ([1.6](#16-updating-and-upgrading-from-v090)).
@@ -151,6 +151,8 @@ Setup-FabricAgenticWorkspace.ps1    ← the engine (called by the .bat)
 
 **Execution policy.** The downloaded script is not signed and carries the Windows download mark, which the `RemoteSigned` policy refuses. The `.bat` therefore starts it with `-ExecutionPolicy Bypass` for that one PowerShell process. The download mark is never removed, and your machine, user and Group Policy settings are not changed; a Group Policy setting still wins. Everything setup runs afterwards is a local file it wrote, started with `-ExecutionPolicy RemoteSigned`. If your policy prevents those organization tools from running, setup stops with that reason and changes nothing further in that step. Application allowlisting can still stop the script.
 
+If you prefer not to start the downloaded script with `Bypass`, verify the download, run `Unblock-File` on both files, and start the `.ps1` with `-ExecutionPolicy RemoteSigned`. A copy signed by your organization also runs under `RemoteSigned`.
+
 If setup does not complete, including when PowerShell cannot be started at all, the window says `Setup did NOT complete: exit code <n>` and the launcher returns that exit code. A window that shows only the banner means nothing was installed.
 
 ## 1.4 The installer, step by step (9 steps)
@@ -174,6 +176,22 @@ Each step prints a banner `STEP n of 9 - <title>`, and most end with `Press Ente
 | *(y)* `How many repositories do you want to clone?` then `Clone URL (no PAT or password)` per repo | plain HTTPS/SSH clone URL from GitHub or Azure DevOps | Provider and folder name are derived from the URL. URLs with credentials are rejected. |
 
 ⛔ The installer's own folder is refused as the workspace folder: the installer would overwrite itself.
+
+**Preflight.** Right after Step 1, before any tool is installed, any catalog is cloned or any workspace file is written, setup prints `Checking the workspace before anything is changed...` and:
+
+1. **Refuses redirected managed folders.** `.github`, `.github/agent-org`, `.github/agents`, `.github/skills`, `.github/agent-docs`, `.github/agent-docs/local`, `.github/hooks` and `.vscode` must be real folders, not junctions or symbolic links.
+2. **Verifies the payload in memory**: all 148 files. A damaged file stops setup (exit code 1).
+3. **Checks MCP ownership.** `.mcp.json` and `.vscode/mcp.json` may contain comments. A file that cannot be read safely stops setup: correct it, setup never rewrites it. An entry in `.mcp.json` that uses a server name the organization manages (`fabric-readonly`, `microsoftDocs`, or a name starting with `pbiviz-`) stops setup unless an earlier run recorded it or it is identical to the organization's entry; then it is adopted. Rename your own entry otherwise. In `.vscode/mcp.json` such entries are only reported and left as they are.
+4. **Asks one decision about your files.** Under `ONE DECISION ABOUT YOUR FILES` setup lists organization files that differ from what setup installed, generated agent files that differ from their recorded content, a `.vscode/tasks.json` that is not the one setup wrote, and agent files in `.github/agents` that the organization does not define. Then it asks `Apply these changes? (y/N)`:
+
+| Your answer | Organization files and `tasks.json` | Changed agents | Foreign agent files |
+|---|---|---|---|
+| **Yes** | The qualified version is installed; yours is kept as `<file>.user-<time>` and in the backup | Same | Moved unchanged to `.github/agents-preserved/<time>/`, where Copilot does not load them |
+| **No**, or an unattended run | Kept as they are (changed organization files make Installer Health **NOT READY**) | Setup stops | Setup stops |
+
+`-Repair` authorizes replacing changed files without the question; moving foreign agent files still needs your **Yes**. An upgrade never replaces your changes on its own, and a backup or a `.user` copy is not consent.
+
+When the preflight stops, setup says `Setup stopped: nothing was changed.` (exit code 3). If earlier steps of this run already did something, for example created the workspace folder, the message is `Setup stopped before changing any organization file`, followed by the list of those changes; [rollback](#17-installer-health-repair-and-rollback) does not undo them. Otherwise it prints `Preflight complete: nothing has been changed yet.`
 
 ### Step 2 of 9 — Checking Prerequisites
 
@@ -221,25 +239,21 @@ No prompts. Clones `skills-for-fabric` and `power-bi-agentic-development`. If th
 
 ### Step 6 of 9 — Writing Organization Sources
 
-The organization is embedded in the installer as one qualified, commit-pinned payload. This step writes it to the workspace.
+The organization is embedded in the installer as one qualified, commit-pinned payload, already verified in the [preflight](#step-1-of-9--workspace-folder). This step writes it to the workspace and applies your decision from the preflight.
 
-1. **Verifies the payload in memory** — all 142 files. A damaged file stops setup before anything is written (exit code 1).
-2. **Preflight.** Setup stops with `Setup stopped: nothing was changed.` (exit code 3) when:
-   - `.mcp.json` or `.vscode/mcp.json` is not plain JSON (comments or a syntax error): remove the comments or fix it, then run setup again;
-   - an entry of yours uses a server name the organization manages (`fabric-readonly`, `microsoftDocs`, or a name starting with `pbiviz-`) and was not written by an earlier setup: rename it;
-   - `.github/agents` holds agent files the organization does not define. Setup lists them and asks `Move them now? (y/N)`; a **Yes** moves them unchanged to `.github/agents-preserved/<time>/`, where Copilot does not load them.
-3. **Backup** of every file this run will change, in `.github/agent-docs/local/installer-backups/<time>/` ([1.6](#16-updating-and-upgrading-from-v090)).
-4. **Writes** the organization sources, the eleven house skills with their reference files, the agent docs, validators, scripts and synthetic test fixtures, and merges `.gitignore` and `.gitattributes`. An existing catch-all `*` rule in your `.gitattributes` is kept, and the organization's own catch-all rule is then not added.
+1. **One run at a time.** A second installation or rollback on the same workspace stops with `Another installation or rollback is running for this workspace` (exit code 3).
+2. **Backup** of every file this run will change, in `.github/agent-docs/local/installer-backups/<id>/` ([1.6](#16-updating-and-upgrading-from-v090)).
+3. **Writes** the organization sources, the eleven house skills with their reference files, the agent docs, validators, scripts and synthetic test fixtures, and merges `.gitignore` and `.gitattributes`. An existing catch-all `*` rule in your `.gitattributes` is kept, and the organization's own catch-all rule is then not added. A file that changed after the preflight is kept as it is, with a warning.
 
-The console reports `Organization payload verified: <n> files from <commit> ...` and how many files were written, updated, unchanged or kept. A managed file you changed is handled as described in [1.6](#16-updating-and-upgrading-from-v090).
+The console reports how many organization sources were written, updated, unchanged, repaired, replaced with your copy kept, or kept as you changed them, and names every `.user-<time>` copy.
 
 ### Step 7 of 9 — Generating the Agent Organization
 
 No prompts, except the optional remote servers at the end.
 
 1. **Vendor catalogs.** Checks the two clones against the exact skill paths the agents read. When upstream renamed, removed or split one of them, the whole clone goes back to its last compatible commit and the console says it is *kept at the last compatible version*; a similarly named skill is never substituted. Then: `Vendor knowledge: <x> of <y> referenced paths present (read by their original path; never copied).`
-2. **Generation.** The organization's own generator writes the 54 agents for this machine, detecting the MCP extensions you have and the servers you configured. Agents are always regenerated; an agent file you changed is kept next to it as `.user-<time>`.
-3. **`.mcp.json`.** Writes the servers setup manages and keeps your own entries. Entries an earlier setup wrote to `.vscode/mcp.json` move to `.mcp.json` only when they are positively the ones it wrote; everything else stays where it is.
+2. **Generation.** The organization's own generator writes the 54 agents for this machine, detecting the MCP extensions you have and the servers you configured. Agents are always regenerated; an agent file you changed is replaced only with your consent in the preflight, and your version is kept as `.user-<time>`.
+3. **`.mcp.json`.** Writes the servers setup manages in place: your own entries and your comments are kept. Entries an earlier setup wrote to `.vscode/mcp.json` move to `.mcp.json` only when they are positively the ones it wrote; everything else stays where it is.
 4. **Optional remote MCP connections.** For each Microsoft-hosted data server, an entry for its endpoint under any key means it is reported as already configured and not asked again. Otherwise the installer explains what the server can reach and asks:
 
 | Question | What a Yes adds to `.mcp.json` | Notes |
@@ -249,39 +263,41 @@ No prompts, except the optional remote servers at the end.
 | *I* (recommended) | `fabric-dw-item`, bound to one warehouse or SQL analytics endpoint | Asks for the workspace ID and the item ID and checks both are GUIDs. Invalid or missing IDs configure nothing; the global endpoint is never used instead. |
 | *G* | `fabric-dw-global`, after `Confirm the GLOBAL endpoint, which reaches every warehouse your account can open? (y/N)` | Any warehouse or SQL analytics endpoint your account can open, chosen in chat. |
 
-The same Yes rule applies: Enter, `N` or no answer configures nothing. An existing key is never overwritten, the same endpoint is never added twice, and when `.mcp.json` cannot be read neither server is offered. Only the type, the URL and the tool list are written — never a header, token or credential. Sign-in happens when the server first starts in a Copilot session, and agents receive its tools only after **070 - Capability Maintenance Team Lead** records them ([manual setup](#configure-the-remote-mcp-servers-yourself)).
+The same Yes rule applies: Enter, `N` or no answer configures nothing. An existing key is never overwritten, the same endpoint is never added twice (also when it is disabled or under another name), and when `.mcp.json` cannot be read neither server is offered. A Yes adds one entry and leaves your comments and other entries unchanged. Only the type, the URL and the tool list are written — never a header, token or credential. Sign-in happens when the server first starts in a Copilot session, and agents receive its tools only after **070 - Capability Maintenance Team Lead** records them ([manual setup](#configure-the-remote-mcp-servers-yourself)).
 
-5. **Validation.** The organization is regenerated and checked: `Agents generated: 54 of 54` and `Generation drift: 0 | organization validator: 0 FAIL`. Anything else stops the installation: governance is not activated, and the installation is not completed ([rollback](#17-installer-health-repair-and-rollback)).
+5. **Validation.** The organization is checked: `Agents generated: 54 of 54` and `Generation drift: 0 | organization validator (with the candidate binding): 0 FAIL, <n> WARN`. Setup first writes a *candidate* governance binding to `.github/agent-docs/local/governance-candidate/` and validates the whole organization with it; the active binding in `.github/hooks/` is not moved or touched. Anything else stops the installation: the active binding is not changed, and the installation is not completed ([rollback](#17-installer-health-repair-and-rollback)).
 
 ### Step 8 of 9 — Configuration, Governance and Trust
 
 The step writes or merges, in this order:
 
 - The agents' working folder `0 - Team of Agents Local Files/` and, if enabled, the PBIVIZ Level 1 repository (below).
-- `.vscode/tasks.json`.
-- `.vscode/settings.json` — merged; only editor and Git settings are written. Your keys and values survive, comments in the file do not. A file that cannot be parsed is backed up as `settings.json.bak` and rewritten. Settings an earlier release wrote and no longer uses are reported as *kept as they are (harmless)*.
-- The Copilot runtime check (qualified or **RECERTIFY**), then `.github/agent-docs/tool-status.json`. A `guardrail-status.json` that an earlier setup wrote is removed.
-- **Governance hook** — `.github/hooks/fabric-governance.json`, activated only after Step 7 validation passed. Your own hook files are backed up and kept. The installer says what it is: defence in depth, not a security boundary ([2.5](#25-approvals-authorization-and-governance)).
+- `.vscode/tasks.json`: written when absent, or when it is still the file a run recorded; otherwise it is yours and kept as it is (unless you accepted the [preflight](#step-1-of-9--workspace-folder) decision).
+- `.vscode/settings.json` — merged in place; only editor and Git settings are written. Missing recommended settings are added, your comments, order and values are kept, and a value of yours that differs from the recommendation is reported as `Your values kept (setup recommends different ones)`. A file that cannot be read safely is left exactly as it is, with a setup warning. Settings an earlier release wrote and no longer uses are reported as *kept as they are (harmless)*.
+- The Copilot runtime check (`QUALIFIED`, `COMPATIBLE`, `RECERTIFY` or `UNKNOWN`, see [3.3](#33-supported-runtime-and-portability)), then `.github/agent-docs/tool-status.json`. A `guardrail-status.json` that an earlier setup wrote is removed.
+- **Governance hook** — `.github/hooks/fabric-governance.json`, replaced in one step by the candidate that passed Step 7 validation. An interruption before this point leaves the previous binding in place, and the next run completes the installation. Setup then runs the registered commands directly and records the result: `Registered-command verification: GOVERNANCE-EXECUTION DEMONSTRATED ...`. That shows the commands run and decide on this machine; whether the Copilot Agent Host invokes them is observed in a real Copilot session. Your own hook files are backed up and kept. The installer says what it is: defence in depth, not a security boundary ([2.5](#25-approvals-authorization-and-governance)).
 - **Copilot runtime folder trust** (below).
 - Retirement of files an earlier release shipped and this one does not: only when unchanged; a file you changed is kept and reported.
 - `.github/agent-docs/installed-manifest.json` (schema 2), written last.
 - The **Installer Health** summary ([1.7](#17-installer-health-repair-and-rollback)).
 
-**Copilot runtime folder trust.** The Copilot runtime loads repository hooks and `.mcp.json` only for a folder it trusts. This trust is separate from VS Code Workspace Trust. Setup reads the current state and never writes it:
+**Copilot runtime folder trust.** The Copilot runtime loads repository hooks and `.mcp.json` only for a folder it trusts. This trust is separate from VS Code Workspace Trust. It is the documented `trustedFolders` setting in `config.json` of your Copilot home (`COPILOT_HOME`, default `%USERPROFILE%\.copilot`). Setup reads the current state and never writes it, and asks no question of its own:
 
 | State | What setup does |
 |---|---|
 | Exactly the workspace root is trusted | Nothing to do. |
-| Trusted through a parent folder, or allow-all (`COPILOT_ALLOW_ALL`) | Reported, not changed (Installer Health: READY WITH WARNING). |
-| Not trusted, or unknown | Explains what would be trusted — exactly the workspace root; no parent, no drive, no allow-all — and asks `Open the trust confirmation now? (y/N)`. |
+| Trusted through a parent folder, or allow-all (`COPILOT_ALLOW_ALL`) | Reported as inherited trust, not changed (Installer Health: READY WITH WARNING). |
+| The Copilot configuration cannot be read safely | Not offered: correct the file first; it is never rewritten. |
+| VS Code or a Copilot CLI session is running | **DEFERRED**: nothing is changed and no program is closed. Setup prints the command to finish later. |
+| Not trusted | Explains what will be trusted — exactly the workspace root; no parent, no drive, no allow-all — and starts the owner tool `.github/agent-org/tools/Grant-CopilotFolderTrust.ps1`. |
 
-A **Yes** starts the owner tool `.github/agent-org/tools/Grant-CopilotFolderTrust.ps1`, which asks you to type `YES`. It refuses redirected input and shells started by a Copilot runtime, so an agent cannot grant itself trust, and it refuses a drive, your profile folder or a folder that is not a workspace root. The trust question is not asked when the runtime is RECERTIFY or Node.js is missing. When you decline, setup prints the command for later:
+The owner tool asks you to type `YES`; anything else grants nothing. It refuses redirected input, a non-console host and shells started by a Copilot runtime, so an agent cannot grant itself trust, and it refuses a drive, your profile folder or a folder that is not a workspace root. It adds exactly the workspace root, keeps your comments and other settings, backs the file up and reads it back. Setup does not start a trust tool whose content differs from the qualified one. To finish a deferred or declined step, close every VS Code window and Copilot CLI session, then run (or run setup again):
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy RemoteSigned -File "<workspace>\.github\agent-org\tools\Grant-CopilotFolderTrust.ps1"
 ```
 
-Add `-Check` for a report only. After a grant, quit VS Code completely once (every window): the running Copilot runtime keeps its configuration until then.
+Add `-Check` for a report only. Exit codes: `0` trusted exactly, `1` not trusted or not granted, `2` folder refused, `3` configuration cannot be read safely, `4` write or verification failed, `5` consent context refused, `6` concurrent change or lock, `7` a Copilot runtime is running. The grant happens while no Copilot runtime runs, so no restart is needed afterwards. Node.js is not needed. The result is recorded in `install-state.json` and `installed-manifest.json`.
 
 **PBIVIZ folder (only if enabled in Step 1).** The outer `.gitignore` gets `/<folder>/` first, then the folder becomes its own repository (Level 1, see [2.9](#29-versioning-custom-visuals--three-levels)):
 
@@ -300,8 +316,9 @@ The decision is recorded in the git-ignored `.github/agent-docs/local/pbiviz-wor
 1. `git init` if needed; initial commit, or an update commit limited to installer-owned paths (skipped with a warning if `git user.name/email` is not set, or if Git does not accept the folder as a repository — the workspace files are complete either way).
 2. `Setup complete! v0.10.0`, or `Setup finished with <n> warning(s). v0.10.0` with what was not done; the workspace path; with a PBIVIZ folder also `PBIVIZ: <folder> | n visual(s) | git: main, 1 commit(s), clean | Level 1 (local only - not an off-device backup)`.
 3. `Installer Health: <status>` and the three things to do in Copilot Chat ([1.5](#15-your-first-session)), followed by the command that checks the installation at any time.
-4. `RESTART REQUIRED` when the folder trust changed while VS Code is running: quit VS Code completely, then press Enter.
-5. `Press Enter to open VS Code...` → opens the workspace.
+4. When the folder trust step was deferred, declined or refused: the trust command again, to run with every VS Code window and Copilot CLI session closed.
+5. `RESTART REQUIRED` when the folder trust changed while VS Code is running: quit VS Code completely, then press Enter.
+6. `Press Enter to open VS Code...` → opens the workspace.
 
 ## 1.5 Your first session
 
@@ -313,7 +330,7 @@ The decision is recorded in the git-ignored `.github/agent-docs/local/pbiviz-wor
 > [!IMPORTANT]
 > **Select an agent.** The default Copilot agent (no custom agent selected) is blocked by governance in this folder, except inside an engineering window that you open yourself ([2.5](#25-approvals-authorization-and-governance)).
 >
-> **Agents, hooks and MCP servers load when a session starts.** After a re-run of setup, a trust grant or a change to `.mcp.json`, open a new session. After a trust grant, quit VS Code completely once first.
+> **Agents, hooks and MCP servers load when a session starts.** After a re-run of setup, a trust grant or a change to `.mcp.json`, open a new session. The trust grant itself happens with VS Code closed ([Step 8](#step-8-of-9--configuration-governance-and-trust)).
 
 On your first message the root runs one status script and shows one block. The block starts with a `GENERATED` timestamp.
 
@@ -338,32 +355,34 @@ For a live semantic model, the root opens the Power BI modeling MCP connection i
 1. [Download the latest two files](https://github.com/SteCiu01/Fabric-Agentic-Workspace-One-Click-Setup/tree/main/fabric-agentic-installer).
 2. Double-click the `.bat` and point it to the **same folder**: the installer runs in **update mode** and prints `Upgrading from v<old>` when the version changes.
 3. The same 9 steps run. Optional tools that are still missing are offered again, and so is the update check in Step 2.
-4. Start a **new** Copilot session. If the folder trust changed, quit VS Code completely first.
+4. Start a **new** Copilot session. If setup deferred the folder trust, close VS Code and run the trust command it printed first.
 
-**Before anything changes**, every file the run will change is copied to `.github/agent-docs/local/installer-backups/<time>/` with a `backup-manifest.json`. The folder is readable by you and SYSTEM only, git-ignored and outside the agents' working files. It can contain MCP configuration: never share it.
+**Before anything changes**, every file the run will change is copied to `.github/agent-docs/local/installer-backups/<id>/` with a `backup-manifest.json`; the id is the time of the run plus six hexadecimal characters. The folder is readable by you and SYSTEM only, and setup verifies that protection before it copies anything: where permissions cannot be set, setup stops (use a workspace on an NTFS drive). Each copy is checked against its file before it is recorded. Copies that the MCP configuration tool keeps of `.mcp.json` and `.vscode/mcp.json` are removed when the set already holds the same content, and otherwise moved into the set (`tool-copies/`), so no unprotected copy stays in the workspace. The folder is git-ignored and outside the agents' working files. It can contain MCP configuration: never share it.
 
 **Upgrading from v0.9.0** — what to expect:
 
 | What | What happens |
 |---|---|
-| Agents | Regenerated from the organization sources. Agent files the organization does not define stop setup until you move them ([Step 6](#step-6-of-9--writing-organization-sources)). |
-| `.vscode/mcp.json` | Only entries positively identified as written by setup (Microsoft Learn; Fabric IQ and Warehouse entries holding exactly a type and URL) move to `.mcp.json`. Your own entries and the file stay, and are reported as yours. |
+| Your changes | Never replaced without your consent: the [preflight](#step-1-of-9--workspace-folder) lists them and asks one question, or `-Repair` authorizes the replacement. |
+| Agents | Regenerated from the organization sources. Agent files the organization does not define are moved only on your **Yes**; without it setup stops and changes nothing. |
+| `.vscode/mcp.json` | Only entries positively identified as written by setup (Microsoft Learn; Fabric IQ and Warehouse entries holding exactly a type and URL) are removed from it, in place, and move to `.mcp.json`. Your own entries, your comments and the file stay, and are reported as yours. |
 | VS Code settings | `chat.agentSkillsLocations` and `chat.subagents.allowInvocationsFromSubagents` are no longer written. Values an earlier release wrote are kept and reported as unused. |
+| `.gitignore` | The broad `.pbi/` rule an earlier setup wrote under its `# Fabric local cache` heading is replaced by the per-machine Power BI rules ([2.6](#26-workspace-structure)). A `.pbi/` rule you wrote is kept and reported. |
 | `guardrail-status.json` | Removed when an earlier setup wrote it. |
 | `installed-manifest.json` | Rewritten in schema 2. |
-| Folder trust | New: trust the workspace root once ([Step 8](#step-8-of-9--configuration-governance-and-trust)). |
+| Folder trust | New: trust the workspace root once, with VS Code closed ([Step 8](#step-8-of-9--configuration-governance-and-trust)). |
 
 **The update rules** (the installer is the source of truth for what it ships):
 
 | # | Rule | Means for you |
 |---|---|---|
 | 1 | Vendor skill clones are force-refreshed to upstream, then kept only if every skill path the agents read is still there | **Don't edit** `skills-for-fabric/` or `power-bi-agentic-development/`; edits are stashed, not kept. A held clone needs nothing from you. |
-| 2 | Managed files are replaced by the qualified version | **Don't hand-edit** `.github/agents/*`, `.github/agent-org/*`, `.github/skills/*`, `copilot-instructions.md`, `AGENTS.md`. On an upgrade or `-Repair`, a file you changed is replaced and your version kept next to it as `<file>.user-<time>`. On a re-run of the same version your changes are kept and reported (Installer Health NOT READY), and setup asks `Restore the qualified version of these files? (y/N)`. |
-| 3 | Merged files keep your entries | `.mcp.json`, `.vscode/settings.json`, `.gitignore`, `.gitattributes` and your hook files in `.github/hooks/`. |
+| 2 | Managed files are replaced by the qualified version only when unchanged, or with your consent | **Don't hand-edit** `.github/agents/*`, `.github/agent-org/*`, `.github/skills/*`, `copilot-instructions.md`, `AGENTS.md`. A file you changed is part of the preflight decision. **Yes** or `-Repair` installs the qualified version and keeps yours as `<file>.user-<time>`; **No** keeps your file (Installer Health NOT READY). A changed agent file without consent stops setup. A backup or a `.user` copy is not consent. |
+| 3 | Merged files keep your entries | `.mcp.json`, `.vscode/settings.json` (in place, with your comments and values), `.gitignore`, `.gitattributes` and your hook files in `.github/hooks/`. `.vscode/tasks.json` is replaced only while it is the file setup wrote. |
 | 4 | Obsolete managed files are retired only when unchanged | A file you changed is kept and reported. |
 | 5 | Your own files, Fabric content and business clones are left alone | Business clones update only via the opt-in `(y/N)` pull, and only clean, strictly-behind branches. |
 
-A run that ends with an error is recorded as `failed`, with its error, in `.github/agent-docs/local/install-state.json`. The next run completes an interrupted or failed run and keeps the first run's backup as the rollback point.
+A run that ends with an error is recorded as `failed`, with its error, in `.github/agent-docs/local/install-state.json`; a run that ends abruptly stays `running`. The next run completes it and keeps the first run's backup as the rollback point, when that backup set still verifies; otherwise the set is kept untouched, a new one is started, and setup warns.
 
 **Rule of thumb:** to survive updates, a change lives outside the managed files — or in the organization source ([CONTRIBUTING](CONTRIBUTING.md)).
 
@@ -375,52 +394,68 @@ A run that ends with an error is recorded as `failed`, with its error, in `.gith
 powershell -NoProfile -ExecutionPolicy Bypass -File "<folder>\Setup-FabricAgenticWorkspace.ps1" -VerifyRoot "<workspace>"
 ```
 
-It checks managed-file integrity against `installed-manifest.json` (it also reads a v0.9.0 schema-1 manifest and then says to run the v0.10.0 setup), the organization identity and generation drift, the organization validator, the Copilot runtime qualification, the governance hook, folder trust, MCP servers configured vs available, and retired settings. It exits 1 on drift or a failure, and 2 when the folder has no installed manifest. Add `-Full` to also run the six organization test suites: deterministic local simulations, not runtime qualification.
+It is read-only and reports three dimensions:
+
+1. **Integrity** — the payload identity against this installer, the complete file inventory against the installer's embedded payload (not only against the manifest's own list), managed-file integrity, whether the last run completed, generation drift and the organization validator. The workspace's verification scripts run only when its organization files are identical to the embedded ones; otherwise they are reported as *not run* and never executed.
+2. **Governance and runtime readiness** — the governance hook and its binding, governance execution evidence (`DEMONSTRATED`, `STALE`, `FAILED` or `NOT DEMONSTRATED`, never inferred from the presence of a file), the Copilot runtime and VS Code host with every build found, exact-root folder trust and restart state, the last trust onboarding, Node.js and the vendor skill paths. The last session readiness recorded by the status script is shown when present.
+3. **Integrations** — per MCP server: configured, configuration valid, and expected availability. Actual availability, authentication and authorization are not observed by setup.
+
+Add `-Full` to also run the seven organization test suites: deterministic local simulations, not runtime qualification. Each result is counted by kind (PASS, FAIL, SKIPPED, NOT APPLICABLE, MISSING PREREQUISITE, ENVIRONMENT-BLOCKED, NOT RUN); only PASS counts as a pass. The MCP integration suite starts the real Fabric MCP and Power BI modeling servers, so when either VS Code extension is missing it is reported as MISSING PREREQUISITE and not run. Add `-Json` to print the same record as JSON, with the same exit code.
 
 **Installer Health** — one status, the first that applies:
 
 | Status | Meaning | What to do |
 |---|---|---|
-| **NOT READY** | The organization or a managed file is not as qualified (missing file, drift, validator FAIL, a changed file kept on a same-version re-run). | Re-run setup and accept the repair, or run `-Repair`. |
-| **ACTION REQUIRED** (governance hook) | The governance hook is not installed. | Re-run setup. |
-| **ACTION REQUIRED** (folder trust) | The Copilot runtime does not trust the workspace root, or its state is unknown. MCP servers in `.mcp.json` are not available. | Run the trust tool ([Step 8](#step-8-of-9--configuration-governance-and-trust)). |
-| **ACTION REQUIRED** (Node.js missing) | `.mcp.json` has launcher servers, but Node.js is not on PATH, so they cannot start. | Install Node.js (LTS), then check again with `-VerifyRoot`. |
-| **RECERTIFY** | The Copilot runtime version is not qualified for this release. Governance stays in enforce mode and is never relaxed, but its enforcement there is not demonstrated. When a restart is also needed, the status adds `quit VS Code completely once`. | Use a qualified version, or accept the risk knowingly ([3.3](#33-supported-runtime-and-portability)). |
-| **READY AFTER RESTART** | The trust changed while VS Code is running. | Quit VS Code completely once. |
-| **READY WITH WARNING** | The folder is trusted through a parent folder or allow-all. | Prefer trust for exactly the workspace root. |
+| **NOT READY** | The organization or a managed file is not as qualified (missing or unrecorded file, drift, validator FAIL, a suite failure under `-Full`, a changed file you kept), or the last installation did not complete. | Re-run setup and accept the repair, or run `-Repair`. |
+| **NOT VERIFIED** | The workspace was installed from another organization payload than this installer embeds, including a v0.9.0 installation. | Run the setup of this version on the workspace. |
+| **ACTION REQUIRED** (governance) | The governance hook is not installed, its binding is not valid, or its execution is not demonstrated. | Re-run setup. |
+| **ACTION REQUIRED** (folder trust) | The Copilot runtime does not trust the workspace root, its state is unknown or its configuration cannot be read, or the trust step was deferred. MCP servers in `.mcp.json` are not available. | Close VS Code and run the trust tool ([Step 8](#step-8-of-9--configuration-governance-and-trust)). |
+| **ACTION REQUIRED** (MCP) | `.mcp.json` cannot be read, its configuration is not valid, or it has launcher servers while Node.js is not on PATH. | Correct the file, or install Node.js (LTS), then check again with `-VerifyRoot`. |
+| **RECERTIFY** | The Copilot runtime version is not qualified for this release. Governance stays in enforce mode and is never relaxed, but its enforcement there is not demonstrated. | Use a qualified version, or accept the risk knowingly ([3.3](#33-supported-runtime-and-portability)). |
+| **HOST UNRECORDED** | The runtime version is qualified, but not with this VS Code version. | As for RECERTIFY. |
+| **RUNTIME UNKNOWN** | No Copilot runtime was found, or several installed builds classify differently and none is running. | Check that VS Code with GitHub Copilot is installed; with several builds, start the one you use and check again. |
+| **READY AFTER RESTART** | The trust configuration changed after a running Copilot runtime started. | Quit VS Code completely once. |
+| **READY WITH WARNING** | The folder is trusted through a parent folder or allow-all, vendor skill paths the agents read are missing, or, with `-Full`, the MCP integration suite was not run for a missing prerequisite. | Prefer trust for exactly the workspace root; re-run setup for the vendor catalogs; install the two MCP extensions to run that suite. |
 | **READY** | Everything above is in order. | — |
 
-A declined or unavailable trust never shows READY. The MCP part of the report says *configured*, *not available (folder not trusted)*, *available after a full VS Code restart*, or *expected to load in new sessions* — configured is never presented as callable.
+A declined, deferred or unavailable trust never shows READY, and READY AFTER RESTART never hides RECERTIFY or an integrity failure. Before the status, the report prints one `Problem` line for each integrity finding and one `Action required` line for each readiness finding. Exit codes: `0` READY or READY WITH WARNING, `1` NOT READY or NOT VERIFIED, `2` no installed manifest or one that cannot be read, `3` integrity verified but not ready to use. The MCP part of the report says *configured*, *not available (folder not trusted)*, *available after a full VS Code restart*, or *expected to load in new sessions* — configured is never presented as callable.
 
-**Repair.** Run setup with `-Repair` and choose the same workspace folder in Step 1. It restores the qualified version of every managed file you changed and keeps your version next to it as `<file>.user-<time>` and in the backup:
+**Repair.** Run setup with `-Repair` and choose the same workspace folder in Step 1. It authorizes restoring the qualified version of every managed file you changed, without the preflight question, and keeps your version next to it as `<file>.user-<time>` and in the backup. Moving agent files the organization does not define still needs your **Yes**:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File "<folder>\Setup-FabricAgenticWorkspace.ps1" -Repair
 ```
 
-**Rollback.** When a run fails, the console prints the rollback command. It restores the files of the latest run (or of the run you name with `-BackupId <id>`) — configuration, MCP files, settings and the hooks that existed before — and removes the files and empty folders that run created. The files as they were just before the rollback are kept in `installer-backups/rollback-<time>/`. To undo several runs, roll back newest first. Then start a new session.
+**Rollback.** When a run fails, the console prints the rollback command. It restores the files of the latest run (or of the run you name with `-BackupId <id>`) and removes the files and empty folders that run created. To undo several runs, roll back newest first. Then start a new session.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File "<folder>\Setup-FabricAgenticWorkspace.ps1" -Rollback "<workspace>"
 ```
 
-It exits 2 when the workspace has no backup or the named set does not exist. A backup set with a path that leads outside the workspace (for example an altered `backup-manifest.json`) is not applied at all: rollback exits 1 and changes nothing. A backup copy that does not match its recorded hash is not restored; that file is left as it is.
+- **What it covers:** organization files, generated agents, governance hooks, MCP files and settings recorded in the backup set. Not installed tools, vendor catalogs, business repositories, the PBIVIZ repository, Copilot folder trust or Git commits.
+- **Verified first.** The whole set is checked before any file changes: every path stays inside the workspace and the set and does not pass through a junction, no path appears twice, and every replaced file has its copy with the recorded SHA-256. An incomplete or altered set is refused with `No file was restored or removed` (exit code 1).
+- **Recorded while it runs.** The current files are first copied to `installer-backups/rollback-<time>/` with a `rollback-recovery.json` that lists the operations done, failed and pending. If Windows stops an operation, for example on a locked file, the rollback ends with `ROLLBACK FAILED` (exit code 1); close the program holding the file and run the rollback again to finish it. The backup set itself is never changed. Windows offers no multi-file transaction, so this record is what makes an interrupted rollback recoverable.
+- **Exit codes:** `0` done, `1` refused or failed, `2` no backup or the named set does not exist, `3` another installation or rollback is running.
 
 ## 1.8 Troubleshooting
 
-**Setup stopped with `Setup stopped: nothing was changed.` (exit code 3).** The preflight found something that needs your decision first, and the console names it: an `.mcp.json` or `.vscode/mcp.json` that is not plain JSON, an entry of yours under a name the organization manages, or agent files the organization does not define ([Step 6](#step-6-of-9--writing-organization-sources)).
+**Setup stopped with `Setup stopped: nothing was changed.` (exit code 3).** The preflight found something that needs your decision first, and the console names it: a managed folder that is a junction or symbolic link, an `.mcp.json` or `.vscode/mcp.json` that cannot be read safely, an entry of yours under a name the organization manages, or agent files you declined to move ([preflight](#step-1-of-9--workspace-folder)). When the message is `Setup stopped before changing any organization file`, the lines below it list what earlier steps of this run did; rollback does not undo those.
 
-**My `.mcp.json` has comments.** VS Code accepts comments (JSONC); setup does not, because it must merge the file without losing anything. Remove the comments (or fix the syntax error) and run setup again. Nothing was changed.
+**Setup says a file `cannot be read safely`.** Comments (JSONC) are fine; a syntax error is not. Setup never rewrites or repairs such a file: correct it and run setup again. For `.vscode/settings.json`, setup leaves the file exactly as it is and continues with a warning.
 
-**Installer Health says ACTION REQUIRED (Copilot runtime folder trust).** The workspace MCP servers and repository hooks do not load until the runtime trusts the folder. Run the trust tool from [Step 8](#step-8-of-9--configuration-governance-and-trust), type `YES`, then quit VS Code completely and start a new session. The question is not asked when Node.js is missing or the runtime is RECERTIFY.
+**Setup or rollback says another installation or rollback is running.** Only one runs at a time per workspace (`.github/agent-docs/local/install.lock`); the second one stops with exit code 3. Wait for the first to finish.
+
+**Rollback says `ROLLBACK FAILED`.** A file was locked or could not be written. The console names the `rollback-recovery.json` that says what was and was not applied. Close the program holding the file, then run the same rollback again with `-BackupId <id>`.
+
+**Installer Health says ACTION REQUIRED (Copilot runtime folder trust).** The workspace MCP servers and repository hooks do not load until the runtime trusts the folder. Close every VS Code window and Copilot CLI session, run the trust tool from [Step 8](#step-8-of-9--configuration-governance-and-trust), type `YES`, then open the workspace and start a new session.
 
 **Installer Health says READY AFTER RESTART, or the agents do not see the MCP servers.** Quit VS Code completely (every window), reopen the workspace and start a new session. A reload of one window is not enough after a trust change.
 
-**Installer Health says RECERTIFY.** Your VS Code ships a Copilot runtime version this release was not qualified on. The product still works and governance stays in enforce mode, but its enforcement there is not demonstrated, and folder-trust onboarding is not offered. The qualified pair is listed in [3.11](#311-validation-compatibility-and-known-limitations).
+**Installer Health says RECERTIFY or HOST UNRECORDED.** Your VS Code ships a Copilot runtime version, or a runtime and VS Code pair, this release was not qualified on. The product still works and governance stays in enforce mode, but its enforcement there is not demonstrated. The qualified pair is listed in [3.11](#311-validation-compatibility-and-known-limitations). Setup never updates VS Code.
 
 **Setup says the PowerShell execution policy does not allow the organization tools to run.** Setup starts the files it wrote with `-ExecutionPolicy RemoteSigned`; a stricter machine, user or Group Policy setting blocks them. Nothing was changed by that step. Ask your administrator, or run setup where the policy allows local scripts.
 
-**I moved or copied the workspace folder.** Run setup again and choose the new folder. The governance hook still names the old folder: setup backs it up, sets it aside while it validates the organization, and then writes it for the new folder. If validation fails or the run ends with an error, the old hook is put back unchanged.
+**I moved or copied the workspace folder.** Run setup again and choose the new folder. The governance hook still names the old folder: setup validates the organization with a candidate hook for the new folder and replaces the old one only after validation passed. If validation fails or the run ends before that, the old hook stays in place unchanged.
 
 **The default Copilot agent says it is blocked.** Expected: select **000 - Fabric Workspace Master** or a Team Lead. For maintenance with the default agent, open an engineering window ([2.5](#25-approvals-authorization-and-governance)).
 
@@ -565,7 +600,7 @@ If you skipped the Step 7 question, re-run setup, or add the entry under `mcpSer
 
 - Keep these key names: the agents' grants use them. The global Warehouse endpoint is `https://api.fabric.microsoft.com/v1/mcp/dataPlane/sqlEndpoint` under `fabric-dw-global`; it reaches every warehouse your account can open.
 - With private links, Fabric IQ uses `https://api.fabric.microsoft.com/v1/mcp/fabriciq`.
-- Keep the file plain JSON (no comments), or the next setup run stops at its preflight.
+- Comments are fine (JSONC). A file that cannot be read safely stops the next setup run at its preflight.
 - Do not add an `Authorization` header or a token. You sign in with your work account when the server first starts in a Copilot session.
 - Agents receive the server's tools only after **070 - Capability Maintenance Team Lead** records them.
 - Fabric IQ uses delegated Microsoft Entra permissions (`Item.Read.All` and `Item.Execute.All` on the Power BI Service). If the sign-in does not complete, your tenant may need a single-tenant app registration, and its consent policy can require administrator approval. Sources: [Fabric IQ MCP](https://learn.microsoft.com/fabric/iq/connectors/fabric-iq-mcp), [Fabric Data Warehouse MCP](https://learn.microsoft.com/fabric/data-warehouse/data-warehouse-mcp-server).
@@ -642,7 +677,7 @@ Fabric Workspaces/
 │   │   ├── organization.json, contracts/, roles/, policy/, capabilities/
 │   │   ├── runtime/                                    ← governance hook, authorization, MCP launchers, trust helper
 │   │   ├── tools/                                      ← generator, validator, MCP config, hook, authorization and trust tools
-│   │   └── tests/                                      ← the six organization suites (synthetic fixtures)
+│   │   └── tests/                                      ← the seven organization suites (synthetic fixtures)
 │   ├── agent-docs/
 │   │   ├── starting-flow.md                            ← lean session startup
 │   │   ├── working-flow-reference.md                   ← team protocol, routes, WORK ORDER/RESULT, approvals
@@ -676,7 +711,7 @@ Fabric Workspaces/
 └── <Your Workspace Folders>/                           ← Fabric items synced here
 ```
 
-The organization's `.gitignore` rules also ignore `.pbi/` folders and `*.pbicache` files in the outer repository.
+For Power BI projects, the organization's `.gitignore` ignores only the per-machine files `**/.pbi/localSettings.json` and `**/.pbi/cache.abf` (Microsoft's PBIP defaults) and `*.pbicache` files. Other `.pbi` files, such as `editorSettings.json` and `unappliedChanges.json`, are project content and stay visible to Git.
 
 ## 2.7 FAQ
 
@@ -686,9 +721,9 @@ The organization's `.gitignore` rules also ignore `.pbi/` folders and `*.pbicach
 
 **Why git clone instead of npm install?** Git is already a prerequisite; npm global installs often need administrator approval.
 
-**Can I add my own agents?** Not in `.github/agents/`: the organization validates that the folder holds only its own agents, and setup stops when it finds others ([Step 6](#step-6-of-9--writing-organization-sources)). Changes to the organization belong in its source ([CONTRIBUTING](CONTRIBUTING.md)).
+**Can I add my own agents?** Not in `.github/agents/`: the organization validates that the folder holds only its own agents. Setup moves other agent files to `.github/agents-preserved/<time>/` only on your **Yes**, and otherwise stops without changing anything ([preflight](#step-1-of-9--workspace-folder)). Changes to the organization belong in its source ([CONTRIBUTING](CONTRIBUTING.md)).
 
-**Can I edit an agent file?** It is regenerated on every run, and your version is kept next to it as `.user-<time>`. Edits do not survive.
+**Can I edit an agent file?** It is regenerated on every run. A changed agent file is replaced only with your consent (or `-Repair`), and your version is kept next to it as `.user-<time>`; without consent setup stops. Edits do not survive.
 
 **How do I update skills and tools?** Re-run the installer, or select **070 - Capability Maintenance Team Lead**.
 
@@ -826,7 +861,7 @@ What started as a small team of agents has now grown into an organisation of 54 
 
 Fabric Agentic Workspace is supported in **VS Code with GitHub Copilot**, with agents running in the **Copilot runtime** that VS Code ships (the "Copilot harness"), in a session started at the workspace root with **Folder isolation**.
 
-- **Qualified versions:** Copilot runtime 1.0.73 with VS Code 1.131.0. The installer requires VS Code 1.131.0 or later. On another Copilot runtime version the product reports **RECERTIFY**: governance still runs in enforce mode and is never relaxed, but its enforcement is not demonstrated on that version until it is recertified.
+- **Qualified versions:** Copilot runtime 1.0.73 with VS Code 1.131.0. The installer requires VS Code 1.131.0 or later and never updates it. The product reports **QUALIFIED** only when both the runtime and its VS Code host are on record. A qualified runtime on another VS Code version is **COMPATIBLE**, reported as **HOST UNRECORDED**; another Copilot runtime version is **RECERTIFY**; no runtime found, or several installed builds that classify differently with none running, is **UNKNOWN**. Installer Health lists every build it finds. In all these cases governance still runs in enforce mode and is never relaxed, but its enforcement is not demonstrated on that version until it is recertified.
 - **Worktree isolation is not supported:** the governance hook and the local settings are not present in a linked worktree.
 - **The Legacy Local Harness is retired.** The earlier local Agent Mode of VS Code Chat is no longer a supported way to run the organization. VS Code has deprecated that Local harness, to be removed in February 2027, and in the Copilot harness workspace MCP configuration moves from `.vscode/mcp.json` to the workspace-root `.mcp.json` (VS Code documentation, "Move from the Local to the Copilot harness").
 
@@ -947,13 +982,13 @@ Skills hold the exact rules: TMDL tabs-only indentation, property ordering, line
 
 `Setup-FabricAgenticWorkspace.ps1` is self-contained. The organization (its sources, house skills, agent docs, validators, scripts and synthetic test fixtures) is embedded in the script as a payload pinned to one qualified commit of the organization source, and is verified in memory before anything is written. External content is limited to the two public skill repositories, any business repositories you choose, and the tools you agree to install.
 
-**Execution policy.** `Setup-FabricAgenticWorkspace.bat` starts the downloaded, unsigned setup script with `-ExecutionPolicy Bypass` for that one process: `RemoteSigned` would refuse a downloaded file, and the download mark is never removed. Your machine, user and Group Policy settings are unchanged, and a Group Policy setting still wins. Everything setup runs afterwards is a local file it wrote, started with `-ExecutionPolicy RemoteSigned`. If policy prevents those tools from running, setup stops with that reason.
+**Execution policy.** `Setup-FabricAgenticWorkspace.bat` starts the downloaded, unsigned setup script with `-ExecutionPolicy Bypass` for that one process: `RemoteSigned` would refuse a downloaded file, and the download mark is never removed. Your machine, user and Group Policy settings are unchanged, and a Group Policy setting still wins. Everything setup runs afterwards is a local file it wrote, started with `-ExecutionPolicy RemoteSigned`, including the governance hook. If policy prevents those tools from running, setup stops with that reason. Alternatives to `Bypass`: [1.3](#13-get-the-two-files).
 
 **Update mode** backs up what it will change, refreshes managed files, force-refreshes vendor clones and keeps them only when compatible, retires obsolete managed files only when unchanged since recorded, and commits only declared installer-owned paths ([1.6](#16-updating-and-upgrading-from-v090)).
 
 **Other entry points:**
 - `-EmitAgentsTo <dir>` provisions the organization into a folder without questions: payload, generation, `.mcp.json`, validation, governance hook and manifest; no prerequisite checks, installs, cloning, trust grant, Git commit or VS Code launch. Exit code 0 when validation passed, 1 when it failed, 3 when the preflight stopped. Used by the test suite.
-- `-VerifyRoot <folder>` runs the read-only Installer Health; `-Full` adds the six organization test suites ([1.7](#17-installer-health-repair-and-rollback)).
+- `-VerifyRoot <folder>` runs the read-only Installer Health; `-Full` adds the seven organization test suites and `-Json` prints the result as JSON ([1.7](#17-installer-health-repair-and-rollback)).
 - `-Rollback <folder>` (optionally `-BackupId <id>`) and `-Repair` ([1.7](#17-installer-health-repair-and-rollback)).
 - `-StopAfterStep1` runs the Step 1 questions and exits before the prerequisite step, so nothing is detected, installed or generated (used by the prompt tests).
 
@@ -963,10 +998,10 @@ There used to be two places to build, neither friendly to source control: the po
 
 ## 3.10 Quality & validation
 
-- **Pester suite** (`tests/`) — checks the installer and what it writes: the embedded payload and its tamper stop, the install lifecycle (clean install, upgrade from the real v0.9.0 installer output, preflight, re-run, repair, interruption, rollback), folder trust onboarding, consent (only `Y`/`YES` installs), update safety, skill resolution and the compatibility hold, the housekeeping, pipeline and PBIVIZ Git helpers, documentation consistency and repository neutrality. The prompt tests run the installer with `-StopAfterStep1`, so it exits before anything can be installed. [tests/README.md](tests/README.md) says what each test file proves.
-- **Organization suites** — six suites shipped with the organization (organization, governance, authorization, housekeeping, MCP integration, pipeline validator), run in an installed workspace with `-VerifyRoot <workspace> -Full`. They are local simulations, not runtime qualification.
+- **Pester suite** (`tests/`) — checks the installer and what it writes: the embedded payload and its tamper stop, the install lifecycle (clean install, upgrade from the real v0.9.0 installer output, preflight and consent, re-run, repair, interruption, rollback and its verification, junction refusal, concurrent runs, Installer Health), folder trust onboarding, consent (only `Y`/`YES` installs), update safety, skill resolution and the compatibility hold, the housekeeping, pipeline and PBIVIZ Git helpers, documentation consistency and repository neutrality. The prompt tests run the installer with `-StopAfterStep1`, so it exits before anything can be installed. [tests/README.md](tests/README.md) says what each test file proves.
+- **Organization suites** — seven suites shipped with the organization (organization, governance, authorization, folder trust, housekeeping, MCP integration, pipeline validator), run in an installed workspace with `-VerifyRoot <workspace> -Full`. They are local simulations, not runtime qualification.
 - **Stand-in, not the real SDK** — builds in the PBIVIZ suites use a stand-in Node script for the project-local `pbiviz` CLI, not the real `powerbi-visuals-tools`.
-- **CI** (`.github/workflows/validate.yml`) — runs the suite with PowerShell 7 on every push and pull request, with the full Git history; badge above.
+- **CI** (`.github/workflows/validate.yml`) — runs the suite on every push and pull request, with the full Git history, in two jobs: the whole folder in PowerShell 7, and each test file in its own Windows PowerShell 5.1 process; badge above.
 - **Integrity manifest** — `installed-manifest.json` (schema 2) with the SHA-256 of every managed file, checked by Installer Health.
 
 Run locally, one test file per Windows PowerShell 5.1 process, for example:
@@ -985,11 +1020,11 @@ The automated suite is described in [3.10](#310-quality--validation).
 
 | Component | Supported or tested |
 |---|---|
-| Installer | Windows 10/11. The installer and the PowerShell helper scripts it writes require Windows with Windows PowerShell 5.1. The agent and skill files are Markdown and not Windows-specific. CI runs the suite on Windows with PowerShell 7. |
+| Installer | Windows 10/11. The installer and the PowerShell helper scripts it writes require Windows with Windows PowerShell 5.1. The agent and skill files are Markdown and not Windows-specific. CI runs the suite on Windows with PowerShell 7 and with Windows PowerShell 5.1. |
 | VS Code | 1.131.0 or later, with GitHub Copilot; agents in the Copilot runtime with Folder isolation |
-| Copilot runtime | Qualified: 1.0.73 with VS Code 1.131.0; any other version reports RECERTIFY |
+| Copilot runtime | Qualified: 1.0.73 with VS Code 1.131.0; on another VS Code version HOST UNRECORDED, any other runtime version RECERTIFY |
 | MCP extensions | Tool lists qualified with the Fabric MCP extension 1.9.0 and the Power BI modeling MCP extension 1.0.1 |
-| Node.js | Required for the MCP launchers and the folder trust tool; 20.19 or later for custom visuals |
+| Node.js | Required for the MCP launchers; 20.19 or later for custom visuals |
 | Python (for `fab`) | 3.10–3.14 |
 | Git | 2.28 or later for the PBIVIZ repository |
 | Custom visual toolchain | Project-local `powerbi-visuals-tools` (tested with 7.2.1) |
@@ -1008,7 +1043,9 @@ The automated suite is described in [3.10](#310-quality--validation).
 - Only what the compatibility table above states is supported or tested; anything else, including features that depend on live services or Power BI hosts, is not claimed as validated.
 - The governance hook is defence in depth, **not a security boundary**: a hook timeout fails open; commands built at run time, other interpreters and deeper wrappers are not recognised; local session records and ledgers are not cryptographic ([2.5](#25-approvals-authorization-and-governance)).
 - Worktree isolation is not supported ([3.3](#33-supported-runtime-and-portability)).
-- The folder trust tool uses an experimental interface of the Copilot runtime bundled with VS Code; it is qualified for the listed runtime version only and is not offered under RECERTIFY.
+- Setup verifies that the governance hook's registered commands run and decide on this machine by running them directly; whether the Copilot Agent Host invokes them is observed only in a real Copilot session.
+- Setup refuses junctions and symbolic links inside the workspace for every file it writes, backs up, restores or removes (cloud-file placeholders of synced folders are accepted; the workspace root itself is your choice). This is not an operating-system sandbox: a folder that another process swaps between the check and the write is not detected.
+- Windows offers no multi-file transaction: a rollback stopped by a locked file is finished by running it again, guided by its recovery record ([1.7](#17-installer-health-repair-and-rollback)).
 - Fabric MCP tools are item-generic: an exact grant cannot restrict a write to one item type or workspace ([3.5](#35-agent--tools--skills-matrix)).
 - A configured MCP server is not a callable one: `.mcp.json` loads only for a trusted folder, and sign-in happens in the session.
 - Fabric IQ and Project Osmos availability depends on your Fabric environment, permissions and required configuration; MCP integrations that access your Fabric data need the matching environment configuration and permissions ([2.4](#24-optional-clis-and-mcp-servers--what-each-unlocks)).

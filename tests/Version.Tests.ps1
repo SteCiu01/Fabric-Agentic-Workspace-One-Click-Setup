@@ -143,7 +143,7 @@ Describe 'Documentation matches what the installer ships and asks' {
     It 'the documented switches exist in the installer' {
         $paramBlock = [regex]::Match($script:Raw, '(?ms)^param\((.*?)^\)').Groups[1].Value
         $paramBlock | Should -Not -BeNullOrEmpty
-        foreach ($switch in 'EmitAgentsTo', 'VerifyRoot', 'Full', 'Rollback', 'BackupId', 'Repair', 'StopAfterStep1') {
+        foreach ($switch in 'EmitAgentsTo', 'VerifyRoot', 'Full', 'Json', 'Rollback', 'BackupId', 'Repair', 'StopAfterStep1') {
             $script:Readme | Should -Match ([regex]::Escape("-$switch"))
             $paramBlock | Should -Match ('\$' + $switch + '\b')
         }
