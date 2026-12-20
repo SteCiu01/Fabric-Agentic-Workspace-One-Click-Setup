@@ -19,7 +19,9 @@
     -TransferManifest the transfer manifest produced for that commit (JSON, faw-transfer-manifest/1)
     -Expect*          identities the commit must reproduce; a mismatch stops the sync
     -CapabilityRegister the qualified capability register (read-only reference): its capability ids and names are
-                      recorded and must number -ExpectCapabilities and be qualified at -Commit
+                      recorded and must number -ExpectCapabilities and be qualified at -Commit (latest record wins)
+    -CapabilityGapNote when the latest capability qualification names another tree than -Commit, record that gap with
+                      this explanation in the payload manifest instead of refusing (the gap stays visible)
     -VerifyGeneration regenerate the agents from the payload in a sandbox with the source's environment record and
                       compare them byte for byte with the agents committed at -Commit (organization equivalence)
     -PrivateTerm      extra words that must not reach a distributed file (for example the names of private engineering
@@ -39,6 +41,7 @@ param(
     [int]$ExpectAgents = 54,
     [int]$ExpectCapabilities = 48,
     [string]$CapabilityRegister = '',
+    [string]$CapabilityGapNote = '',
     [switch]$VerifyGeneration,
     [string[]]$PrivateTerm = @(),
     [switch]$Check
@@ -67,6 +70,11 @@ $HygieneRules = [ordered]@{
 }
 $i = 0
 foreach ($term in @($PrivateTerm | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })) { $i++; $HygieneRules["private term $i"] = '(?i)' + [regex]::Escape($term) }
+# Narrow, recorded exceptions: one file, one rule, one exact matched token. Each is listed in the payload manifest.
+$HygieneExceptions = @(
+    [ordered]@{ path = '.github/agent-org/tests/Test-GovernanceHook.ps1'; rule = 'qualification record'; value = '_acceptance'; reason = 'synthetic in-workspace non-task folder name in the T1 hook regression cases (hook decisions only; nothing is written there)' }
+)
+$hygieneExceptionHits = @{}
 
 function Get-Sha256Hex([byte[]]$Bytes) {
     $sha = [Security.Cryptography.SHA256]::Create()
@@ -118,7 +126,11 @@ $tm = [IO.File]::ReadAllText($tmFull) | ConvertFrom-Json
 #   faw-transfer-manifest/1            source.commit, files[] (blobSha1, sha256Raw, sha256Lf, text), summary
 #   fabric-draft2-transfer-manifest/1  pinnedCommit, manifest[] (blob, sha256, sha256Lf), counts.byClass, committed
 #                                      fingerprint and equivalence to the accepted working tree
-if ($tm.schema -eq 'fabric-draft2-transfer-manifest/1') {
+if ($tm.schema -in @('fabric-draft2-transfer-manifest/1', 'fabric-draft3-transfer-manifest/1')) {
+    if ($tm.PSObject.Properties['pinnedTree']) {
+        $tree = (Invoke-GitText @('rev-parse', "$Commit^{tree}")).Trim()
+        if ([string]$tm.pinnedTree -ne $tree) { Write-Error "the transfer manifest records tree $($tm.pinnedTree), the commit has $tree"; exit 2 }
+    }
     if (-not $tm.equivalentToAccepted -or @($tm.reconciliationIssues).Count) { Write-Error 'the transfer manifest is not equivalent to the accepted organization (or records reconciliation issues)'; exit 2 }
     $tm = [pscustomobject]@{
         schema  = [string]$tm.schema
@@ -173,7 +185,11 @@ foreach ($path in $sortedPaths) {
     if ($f.sha256Lf -and $lfSha -ne [string]$f.sha256Lf) { $problems.Add("${path}: LF SHA-256 differs from the manifest"); continue }
     $final = Get-FinalText $path $text
     foreach ($rule in $HygieneRules.Keys) {
-        foreach ($m in [regex]::Matches($final.text, $HygieneRules[$rule])) { $problems.Add("${path}: hygiene ($rule): $($m.Value)") }
+        foreach ($m in [regex]::Matches($final.text, $HygieneRules[$rule])) {
+            $ex = @($HygieneExceptions | Where-Object { $_.path -ceq $path -and $_.rule -eq $rule -and $_.value -ceq $m.Value })
+            if ($ex.Count) { $hygieneExceptionHits["$path|$rule|$($m.Value)"] = 1 + [int]$hygieneExceptionHits["$path|$rule|$($m.Value)"]; continue }
+            $problems.Add("${path}: hygiene ($rule): $($m.Value)")
+        }
     }
     $bytes = $Utf8.GetBytes($final.text)
     $nl = $final.text.EndsWith("`n")
@@ -190,17 +206,24 @@ foreach ($path in $sortedPaths) {
 $orgDoc = $Utf8.GetString((Invoke-GitBytes @('cat-file', 'blob', "${full}:.github/agent-org/organization.json"))) | ConvertFrom-Json
 $agentCount = @($orgDoc.agents).Count
 if ($agentCount -ne $ExpectAgents) { $problems.Add("organization.json defines $agentCount agents, expected $ExpectAgents") }
-$capabilities = @()
+$capabilities = @(); $capabilityGap = $null
 if ($CapabilityRegister) {
     $reg = [IO.File]::ReadAllText([IO.Path]::GetFullPath($CapabilityRegister)) | ConvertFrom-Json
     # A capability is qualified at -Commit when its latest qualification names the commit, or names a working tree
     # whose fingerprint v3 equals this commit's (the accepted tree was committed byte for byte).
+    # The latest qualification record wins (b7ar, then b7ac, then b3a).
     $capabilities = @($reg.capabilities | ForEach-Object {
         $at = [string]$_.b3a.checkpoint
-        if ($_.PSObject.Properties['b7ac'] -and ([string]$_.b7ac.worktreeFingerprint) -match '^([0-9a-f]{16})\b') { $at = if ($Matches[1] -eq $fpV3) { $full } else { "worktree $($Matches[1])" } }
+        foreach ($q in @('b7ac', 'b7ar')) {
+            if ($_.PSObject.Properties[$q] -and ([string]$_.$q.worktreeFingerprint) -match '^([0-9a-f]{16})\b') { $at = if ($Matches[1] -eq $fpV3) { $full } else { "worktree $($Matches[1])" } }
+        }
         [ordered]@{ id = [string]$_.id; name = [string]$_.name; qualifiedAt = $at } })
     $notHere = @($capabilities | Where-Object { $_.qualifiedAt -ne $full })
-    if ($notHere.Count) { $problems.Add("$($notHere.Count) capabilities are not recorded as qualified at $full") }
+    if ($notHere.Count) {
+        $gapAt = @($notHere | ForEach-Object { $_.qualifiedAt } | Sort-Object -Unique) -join ', '
+        if ($CapabilityGapNote) { $capabilityGap = [ordered]@{ capabilities = $notHere.Count; recordedAt = $gapAt; note = $CapabilityGapNote } }
+        else { $problems.Add("$($notHere.Count) capabilities are recorded as qualified at $gapAt, not at $full (pass -CapabilityGapNote to record the gap explicitly)") }
+    }
     $capabilities = @($capabilities | ForEach-Object { [ordered]@{ id = $_.id; name = $_.name } })
 }
 $capCount = $capabilities.Count
@@ -274,7 +297,9 @@ $manifest['note'] = 'Attributable record of the organization payload embedded in
 $manifest['source'] = [ordered]@{ repository = 'organization source repository'; commit = $full; branch = [string]$tm.source.branch; transferManifestSha256 = $tmSha }
 $manifest['identity'] = [ordered]@{ configuration = $sourceConfiguration; contract = $sourceContract; fingerprintV3 = $fpV3; fingerprintV3Files = $v3.Count; skillsetV3 = $fpSkill; skillsetV3Files = $skill.Count; agents = $agentCount; capabilities = $capCount }
 $manifest['capabilities'] = $capabilities
+if ($capabilityGap) { $manifest['capabilityQualificationGap'] = $capabilityGap }
 $manifest['policy'] = 'committed blobs only; explicit allowlist; blob id, raw and LF SHA-256 verified against the transfer manifest; hygiene scan; text only, LF, UTF-8 without BOM'
+$manifest['hygieneExceptions'] = @($HygieneExceptions | ForEach-Object { $k = "$($_.path)|$($_.rule)|$($_.value)"; [ordered]@{ path = $_.path; rule = $_.rule; value = $_.value; occurrences = [int]$hygieneExceptionHits[$k]; reason = $_.reason } } | Where-Object { $_.occurrences -gt 0 })
 $counts = [ordered]@{}
 $counts['embedded'] = $records.Count
 $counts['transfer'] = @($records.ToArray() | Where-Object { $_['class'] -eq 'TRANSFER' }).Count

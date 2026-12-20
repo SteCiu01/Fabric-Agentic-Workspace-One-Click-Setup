@@ -72,9 +72,9 @@ Describe 'Clean installation' {
         $m.schemaVersion | Should -Be 2
         $m.productVersion | Should -Be '0.10.0'
         $m.source.payloadCommit | Should -Be $script:Payload.source.commit
-        $m.source.sourceConfiguration | Should -Be 'O-9B68F51C'
-        $m.fileCount | Should -Be 202
-        @($m.files | Where-Object { $_.source -eq 'payload' }).Count | Should -Be 146
+        $m.source.sourceConfiguration | Should -Be 'O-CC4440DB'
+        $m.fileCount | Should -Be 203
+        @($m.files | Where-Object { $_.source -eq 'payload' }).Count | Should -Be 147
         @($m.files | Where-Object { $_.source -eq 'generated' }).Count | Should -Be 55
         @($m.files | Where-Object { $_.kind -ne 'text' }).Count | Should -Be 0
         $s = Get-Json (Join-Path $script:Clean '.github\agent-docs\local\install-state.json')
@@ -104,7 +104,11 @@ Describe 'Clean installation' {
         $ids = @(Get-BackupIds $script:Clean)
         $ids.Count | Should -Be 1
         $bm = Get-Json (Join-Path $script:Clean ".github\agent-docs\local\installer-backups\$($ids[0])\backup-manifest.json")
-        $bm.schema | Should -Be 'faw-installer-backup/2'
+        $bm.schema | Should -Be 'faw-installer-backup/3'
+        $bm.workspace | Should -Be ([IO.Path]::GetFullPath($script:Clean).TrimEnd('\')) -Because 'a set is bound to its workspace'
+        $bm.status | Should -Be 'complete' -Because 'the run that wrote it completed'
+        $s = Get-Json (Join-Path $script:Clean '.github\agent-docs\local\install-state.json')
+        $s.outcome | Should -Match '^completed'
         [IO.File]::ReadAllText((Join-Path $script:Clean '.gitignore')) | Should -Match '(?m)^\.github/agent-docs/local/$'
         $acl = (& icacls.exe (Join-Path $script:Clean ".github\agent-docs\local\installer-backups\$($ids[0])")) -join "`n"
         $acl | Should -Not -Match '(?i)\\Users:|Everyone:|Authenticated Users:' -Because 'only the current user and SYSTEM can read the backup'
@@ -120,7 +124,7 @@ Describe 'Clean installation' {
         $before = Get-Snapshot (Join-Path $script:Clean '.github\agents')
         $r = Invoke-InstallerProvision -Target $script:Clean -Sandbox $script:Base
         $r.ExitCode | Should -Be 0
-        $r.Output | Should -Match 'Organization sources: 0 written, 0 updated, 146 unchanged, 0 repaired, 0 replaced with your copy kept, 0 kept'
+        $r.Output | Should -Match 'Organization sources: 0 written, 0 updated, 147 unchanged, 0 repaired, 0 replaced with your copy kept, 0 kept'
         (Get-Snapshot (Join-Path $script:Clean '.github\agents')) | ConvertTo-Json | Should -Be ($before | ConvertTo-Json)
     }
 
@@ -300,7 +304,9 @@ Describe 'Upgrade from the output of the actual v0.9.0 installer' {
         }
         $now = Get-Snapshot $script:Up
         foreach ($k in $script:V090Snapshot.Keys) { $now[$k] | Should -Be $script:V090Snapshot[$k] -Because "$k is back to its v0.9.0 state" }
-        @($now.Keys | Where-Object { -not $script:V090Snapshot.Contains($_) }) | Should -BeNullOrEmpty -Because 'files the runs created are removed again (backups and rollback copies are kept under installer-backups)'
+        # The rollback state record is the one file a rollback adds by design (its persistent outcome).
+        @($now.Keys | Where-Object { -not $script:V090Snapshot.Contains($_) -and $_ -ne '\.github\agent-docs\local\rollback-state.json' }) | Should -BeNullOrEmpty -Because 'files the runs created are removed again (backups and rollback copies are kept under installer-backups)'
+        (Get-Json (Join-Path $script:Up '.github\agent-docs\local\rollback-state.json')).status | Should -Be 'completed'
         Test-Path -LiteralPath (Join-Path $script:Up '.mcp.json') | Should -BeFalse
         Test-Path -LiteralPath (Join-Path $script:Up '.github\hooks\fabric-governance.json') | Should -BeFalse
         Test-Path -LiteralPath (Join-Path $script:Up '.github\agent-org') | Should -BeFalse

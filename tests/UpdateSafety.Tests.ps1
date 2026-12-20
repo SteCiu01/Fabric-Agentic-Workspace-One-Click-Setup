@@ -304,7 +304,7 @@ Describe 'Final step: a commit only when Git accepts the workspace folder' {
         $script:Step9 | Should -Not -BeNullOrEmpty
         $guard = $script:Step9.IndexOf('$gitUsable = Test-GitWorkTreeUsable -Path $rootPath')
         $guard | Should -BeGreaterThan 0
-        foreach ($cmd in 'git add --', 'git diff --cached', 'git commit', 'git config user.name', 'git ls-files', 'git check-ignore') {
+        foreach ($cmd in 'Get-SetupCommitPaths', 'git --literal-pathspecs add --', 'git --literal-pathspecs diff --cached', 'git --literal-pathspecs commit --only', 'git config user.name') {
             $first = $script:Step9.IndexOf($cmd)
             $first | Should -BeGreaterThan $guard -Because "'$cmd' must come after the check that Git accepts the folder"
         }
@@ -314,5 +314,69 @@ Describe 'Final step: a commit only when Git accepts the workspace folder' {
 
     It 'only announces a new repository when git init really created one' {
         $script:Step9 | Should -Match ([regex]::Escape('if (Test-Path -LiteralPath "$rootPath\.git") { Write-Host "  Initialised git repository"'))
+    }
+
+    It 'never stages the whole folder, for a new repository as for an existing one' {
+        $script:Step9 | Should -Not -Match 'git (--literal-pathspecs )?add -- \.' -Because 'a sweep would commit business files, credentials and local files'
+        $script:Step9 | Should -Not -Match '(?m)git commit -m' -Because 'every setup commit is constrained to the declared paths with --only'
+    }
+}
+
+Describe 'Setup commit staging (real Git)' {
+    BeforeAll {
+        . (Get-InstallerFunctionLoader 'Get-SetupCommitPaths')
+        $script:HasGit = [bool](Get-Command git -CommandType Application -ErrorAction SilentlyContinue)
+        $script:SCDir = Join-Path ([IO.Path]::GetTempPath()) ('faw-stage-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+        function New-StageRepo([string]$Name) {
+            $d = Join-Path $script:SCDir $Name
+            New-Item -ItemType Directory -Path $d -Force | Out-Null
+            Set-Content -LiteralPath (Join-Path $d 'Q3 forecast.xlsx') -Value 'business'
+            Set-Content -LiteralPath (Join-Path $d '.env') -Value 'TOKEN=secret'
+            New-Item -ItemType Directory -Path (Join-Path $d '.github\agent-org') -Force | Out-Null
+            Set-Content -LiteralPath (Join-Path $d '.github\agent-org\organization.json') -Value '{}'
+            Set-Content -LiteralPath (Join-Path $d '[x]b.md') -Value 'glob bait'
+            Set-Content -LiteralPath (Join-Path $d '.gitignore') -Value ".vscode/`n"
+            New-Item -ItemType Directory -Path (Join-Path $d '.vscode') -Force | Out-Null
+            Set-Content -LiteralPath (Join-Path $d '.vscode\tasks.json') -Value '{}'
+            & git init -q $d 2>$null
+            return $d
+        }
+    }
+    AfterAll { if (Test-Path -LiteralPath $script:SCDir) { Remove-Item -LiteralPath $script:SCDir -Recurse -Force -ErrorAction SilentlyContinue } }
+
+    It 'a new repository: only declared, existing, not-ignored files are selected; business files and credentials are not' {
+        if (-not $script:HasGit) { Set-ItResult -Skipped -Because 'git is not installed'; return }
+        $d = New-StageRepo 'new'
+        Push-Location $d
+        try { $p = Get-SetupCommitPaths -DeclaredPaths @('.github/agent-org/organization.json', '.gitignore', '.gitattributes', '.vscode/tasks.json', '../outside.txt', '.git/config') -Root $d } finally { Pop-Location }
+        @($p) | Should -Be @('.github/agent-org/organization.json', '.gitignore')
+    }
+
+    It 'a declared name with glob characters selects only that literal file' {
+        if (-not $script:HasGit) { Set-ItResult -Skipped -Because 'git is not installed'; return }
+        $d = New-StageRepo 'glob'
+        Set-Content -LiteralPath (Join-Path $d 'xb.md') -Value 'must not be staged'
+        Push-Location $d
+        try {
+            $p = Get-SetupCommitPaths -DeclaredPaths @('[x]b.md') -Root $d
+            & git --literal-pathspecs add -- @p 2>$null | Out-Null
+            $staged = @(& git diff --cached --name-only 2>$null)
+        } finally { Pop-Location }
+        $staged | Should -Be @('[x]b.md')
+    }
+
+    It 'a retired file that is still tracked is selected so its deletion is committed' {
+        if (-not $script:HasGit) { Set-ItResult -Skipped -Because 'git is not installed'; return }
+        $d = New-StageRepo 'retired'
+        Push-Location $d
+        try {
+            & git add -- .gitignore 2>$null; & git -c user.name=t -c user.email=t@t commit -q -m base 2>$null
+            New-Item -ItemType Directory -Path (Join-Path $d '.github\agent-docs') -Force | Out-Null
+            Set-Content -LiteralPath (Join-Path $d '.github\agent-docs\old.md') -Value 'x'
+            & git add -- .github/agent-docs/old.md 2>$null; & git -c user.name=t -c user.email=t@t commit -q -m old 2>$null
+            Remove-Item -LiteralPath (Join-Path $d '.github\agent-docs\old.md')
+            $p = Get-SetupCommitPaths -DeclaredPaths @('.github/agent-docs/old.md') -Root $d
+        } finally { Pop-Location }
+        @($p) | Should -Be @('.github/agent-docs/old.md')
     }
 }

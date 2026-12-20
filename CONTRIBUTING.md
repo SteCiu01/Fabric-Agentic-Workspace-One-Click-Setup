@@ -78,9 +78,14 @@ generates them on each machine from the payload.
   Optional: `-CapabilityRegister <file>` and the `-Expect...` identities the
   commit must reproduce (`-ExpectFingerprintV3`, `-ExpectSkillsetV3`,
   `-ExpectConfiguration`, `-ExpectContract`, `-ExpectAgents`,
-  `-ExpectCapabilities`); a mismatch stops the sync. The tool reads committed
+  `-ExpectCapabilities`); a mismatch stops the sync. The latest qualification
+  in the register decides; when it names another tree than the commit, the
+  sync stops unless you pass `-CapabilityGapNote "<reason>"`, which records the
+  gap in `tools/payload-manifest.json`. The tool reads committed
   blobs only, never a working tree. Every file must be in the transfer manifest
-  of that commit, inside the allowlist and clean in the hygiene scan. Add
+  of that commit (whose pinned tree, when recorded, must match), inside the
+  allowlist and clean in the hygiene scan; the few exceptions are named in the
+  tool and listed in the payload manifest. Add
   `-PrivateTerm <word>[,<word>]` for extra words that must not reach a
   distributed file, such as the names of private workspaces: give them at run
   time on your machine and never store them in this repository. The tool

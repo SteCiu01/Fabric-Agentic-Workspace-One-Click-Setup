@@ -28,15 +28,15 @@ Describe 'The embedded organization payload' {
 
     It 'is pinned to the qualified organization identity' {
         $s = $script:Payload.source
-        $s.commit | Should -Be '45f84c0567e9265ab582209c947d2987eab1749d'
-        $s.configuration | Should -Be 'O-9B68F51C'
+        $s.commit | Should -Be 'c09a26a37363cbb5ca57666201010ac566234c5c'
+        $s.configuration | Should -Be 'O-CC4440DB'
         $s.contract | Should -Be 'R-00C74C8E'
-        $s.fingerprintV3 | Should -Be '38935d8f9e0f02d6'
+        $s.fingerprintV3 | Should -Be '7355421efb925a25'
         $s.skillsetV3 | Should -Be 'b2faf4de6da00f93'
         $s.agents | Should -Be 54
         $s.capabilities | Should -Be 48
-        $s.files | Should -Be 148
-        @($script:Payload.files.Keys).Count | Should -Be 148
+        $s.files | Should -Be 149
+        @($script:Payload.files.Keys).Count | Should -Be 149
     }
 
     It 'every file decodes to its recorded size and SHA-256' {
@@ -55,8 +55,8 @@ Describe 'The embedded organization payload' {
         $m.source.commit | Should -Be $script:Payload.source.commit
         $m.identity.configuration | Should -Be $script:Payload.source.configuration
         $m.identity.fingerprintV3 | Should -Be $script:Payload.source.fingerprintV3
-        $m.counts.embedded | Should -Be 148
-        $m.counts.transfer | Should -Be 146
+        $m.counts.embedded | Should -Be 149
+        $m.counts.transfer | Should -Be 147
         $m.counts.transferMerge | Should -Be 2
         $m.counts.generatedAtInstall | Should -Be 55
         @($m.capabilities).Count | Should -Be 48
@@ -73,7 +73,7 @@ Describe 'The embedded organization payload' {
         $g.agentsCompared | Should -Be 54
         $g.agentsByteIdentical | Should -Be 54
         @($g.differing).Count | Should -Be 0
-        $g.configuration | Should -Be 'O-9B68F51C'
+        $g.configuration | Should -Be 'O-CC4440DB'
         $g.checkExit | Should -Be 0
     }
 
