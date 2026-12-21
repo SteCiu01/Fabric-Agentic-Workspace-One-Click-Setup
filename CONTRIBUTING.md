@@ -85,7 +85,9 @@ generates them on each machine from the payload.
   blobs only, never a working tree. Every file must be in the transfer manifest
   of that commit (whose pinned tree, when recorded, must match), inside the
   allowlist and clean in the hygiene scan; the few exceptions are named in the
-  tool and listed in the payload manifest. Add
+  tool and listed in the payload manifest. A transfer manifest that excludes
+  personal agents or skills at the pinned commit is refused: the payload is
+  built only from a commit without personal content. Add
   `-PrivateTerm <word>[,<word>]` for extra words that must not reach a
   distributed file, such as the names of private workspaces: give them at run
   time on your machine and never store them in this repository. The tool

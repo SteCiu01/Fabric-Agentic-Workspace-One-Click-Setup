@@ -304,7 +304,7 @@ Describe 'Final step: a commit only when Git accepts the workspace folder' {
         $script:Step9 | Should -Not -BeNullOrEmpty
         $guard = $script:Step9.IndexOf('$gitUsable = Test-GitWorkTreeUsable -Path $rootPath')
         $guard | Should -BeGreaterThan 0
-        foreach ($cmd in 'Get-SetupCommitPaths', 'git --literal-pathspecs add --', 'git --literal-pathspecs diff --cached', 'git --literal-pathspecs commit --only', 'git config user.name') {
+        foreach ($cmd in 'Invoke-SetupCommit', 'git config user.name') {
             $first = $script:Step9.IndexOf($cmd)
             $first | Should -BeGreaterThan $guard -Because "'$cmd' must come after the check that Git accepts the folder"
         }
@@ -317,8 +317,124 @@ Describe 'Final step: a commit only when Git accepts the workspace folder' {
     }
 
     It 'never stages the whole folder, for a new repository as for an existing one' {
-        $script:Step9 | Should -Not -Match 'git (--literal-pathspecs )?add -- \.' -Because 'a sweep would commit business files, credentials and local files'
-        $script:Step9 | Should -Not -Match '(?m)git commit -m' -Because 'every setup commit is constrained to the declared paths with --only'
+        $fn = [regex]::Match($script:Src9, '(?s)function Invoke-SetupCommit \{.*?\n\}').Value
+        $fn | Should -Not -BeNullOrEmpty
+        foreach ($code in @($script:Step9, $fn)) {
+            $code | Should -Not -Match 'add'', ''--'', ''\.''' -Because 'a sweep would commit business files, credentials and local files'
+            $code | Should -Not -Match 'git (--literal-pathspecs )?add -- \.'
+            $code | Should -Not -Match '(?m)git commit -m' -Because 'every setup commit is constrained to the declared paths with --only'
+        }
+        $fn | Should -Match ([regex]::Escape("'--literal-pathspecs', 'commit', '--only'"))
+    }
+
+    It 'never calls a skipped or failed Git operation current, and never commits an unqualified installation' {
+        $script:Step9 | Should -Not -Match 'Git is already current'
+        $script:Step9 | Should -Match ([regex]::Escape("`$health.status -like 'NOT READY*' -or `$health.status -like 'NOT VERIFIED*'"))
+        $script:Step9 | Should -Match ([regex]::Escape('-Exclude @($script:UserModifiedKept)'))
+    }
+}
+
+Describe 'The setup commit holds only what the run changed (real Git)' {
+    BeforeAll {
+        . (Get-InstallerFunctionLoader 'Get-SetupCommitPaths', 'Invoke-GitStep', 'Get-RunChangedPaths', 'Restore-SetupIndex', 'Invoke-SetupCommit', 'Get-FileIntegrity', 'Get-ContentIntegrity', 'Get-BytesSha256Hex')
+        $script:HasGit = [bool](Get-Command git -CommandType Application -ErrorAction SilentlyContinue)
+        $script:CmDir = Join-Path ([IO.Path]::GetTempPath()) ('faw-commit-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+        function Get-RawSha([string]$Path) { (Get-FileIntegrity $Path).rawSha256 }
+        # A workspace repository with one committed baseline, and a backup inventory as an installation run records it.
+        function New-CommitRepo([string]$Name) {
+            $d = Join-Path $script:CmDir $Name
+            New-Item -ItemType Directory -Path (Join-Path $d '.github\agent-org') -Force | Out-Null
+            New-Item -ItemType Directory -Path (Join-Path $d '.github\agents') -Force | Out-Null
+            New-Item -ItemType Directory -Path (Join-Path $d '.github\skills\my-notes') -Force | Out-Null
+            Set-Content -LiteralPath (Join-Path $d '.github\agent-org\a.md') -Value 'org v1'
+            Set-Content -LiteralPath (Join-Path $d '.github\agent-org\kept.md') -Value 'org v1'
+            Set-Content -LiteralPath (Join-Path $d '.gitignore') -Value 'node_modules/'
+            & git init -q $d 2>$null
+            & git -C $d add -A 2>$null; & git -C $d -c user.name=t -c user.email=t@t commit -q -m base 2>$null
+            $files = Join-Path $d 'bk\files'
+            New-Item -ItemType Directory -Path (Join-Path $files '.github\agent-org') -Force | Out-Null
+            $entries = @()
+            foreach ($rel in '.github/agent-org/a.md', '.github/agent-org/kept.md', '.gitignore') {
+                $src = Join-Path $d ($rel -replace '/', '\'); $dst = Join-Path $files ($rel -replace '/', '\')
+                Copy-Item -LiteralPath $src -Destination $dst
+                $entries += [pscustomobject]@{ path = $rel; existed = $true; rawSha256 = (Get-RawSha $src) }
+            }
+            $entries += [pscustomobject]@{ path = '.github/agent-org/new.md'; existed = $false; rawSha256 = $null }
+            Add-Content -LiteralPath (Join-Path $d '.git\info\exclude') -Value 'bk/'
+            return [pscustomobject]@{ dir = $d; files = $files; entries = $entries }
+        }
+        function Invoke-RunChanges($R) {
+            Set-Content -LiteralPath (Join-Path $R.dir '.github\agent-org\a.md') -Value 'org v2'
+            Set-Content -LiteralPath (Join-Path $R.dir '.github\agent-org\new.md') -Value 'new in v2'
+            Add-Content -LiteralPath (Join-Path $R.dir '.gitignore') -Value '/0 - Team of Agents Local Files/'
+        }
+        $script:Declared = @('.github/agent-org/a.md', '.github/agent-org/kept.md', '.github/agent-org/new.md', '.github/agent-org/unchanged.md', '.gitignore', '.gitattributes')
+        function Get-Committed([string]$Dir) { @(& git -C $Dir show --name-only --format= HEAD 2>$null | Where-Object { $_ }) }
+    }
+    AfterAll { if (Test-Path -LiteralPath $script:CmDir) { Remove-Item -LiteralPath $script:CmDir -Recurse -Force -ErrorAction SilentlyContinue } }
+
+    It 'commits only the files the run created or updated; business files, personal agents and skills and kept files stay out' {
+        if (-not $script:HasGit) { Set-ItResult -Skipped -Because 'git is not installed'; return }
+        $r = New-CommitRepo 'only-run'
+        Invoke-RunChanges $r
+        Set-Content -LiteralPath (Join-Path $r.dir 'Q3 forecast.xlsx') -Value 'business'
+        Set-Content -LiteralPath (Join-Path $r.dir '.github\agents\999-rogue.agent.md') -Value "---`nname: rogue`n---"
+        Set-Content -LiteralPath (Join-Path $r.dir '.github\skills\my-notes\SKILL.md') -Value "---`nname: my-notes`n---"
+        Set-Content -LiteralPath (Join-Path $r.dir '.github\agent-org\kept.md') -Value 'my own edit, kept'
+        $res = Invoke-SetupCommit -Root $r.dir -DeclaredPaths $script:Declared -BackupEntries $r.entries -BackupFilesDir $r.files -Exclude @('.github/agent-org/kept.md') -CreatedRepository $false
+        $res.outcome | Should -Be 'committed' -Because $res.detail
+        @(Get-Committed $r.dir | Sort-Object) | Should -Be @('.github/agent-org/a.md', '.github/agent-org/new.md', '.gitignore')
+        @(& git -C $r.dir status --porcelain -- 'Q3 forecast.xlsx' .github/agents .github/skills .github/agent-org/kept.md 2>$null).Count | Should -Be 4 -Because 'they remain your uncommitted work'
+    }
+
+    It 'a path you had already staged skips the commit and leaves your index unchanged' {
+        if (-not $script:HasGit) { Set-ItResult -Skipped -Because 'git is not installed'; return }
+        $r = New-CommitRepo 'prestaged'
+        Set-Content -LiteralPath (Join-Path $r.dir '.github\agent-org\a.md') -Value 'staged by you'
+        & git -C $r.dir add -- .github/agent-org/a.md 2>$null
+        Set-Content -LiteralPath (Join-Path $r.dir 'notes.txt') -Value 'mine'
+        & git -C $r.dir add -- notes.txt 2>$null
+        $indexBefore = @(& git -C $r.dir diff --cached --raw 2>$null)
+        $headBefore = & git -C $r.dir rev-parse HEAD 2>$null
+        Invoke-RunChanges $r
+        $res = Invoke-SetupCommit -Root $r.dir -DeclaredPaths $script:Declared -BackupEntries $r.entries -BackupFilesDir $r.files -CreatedRepository $false
+        $res.outcome | Should -Be 'skipped'
+        $res.detail | Should -Match 'already staged'
+        (& git -C $r.dir rev-parse HEAD 2>$null) | Should -Be $headBefore
+        @(& git -C $r.dir diff --cached --raw 2>$null) | Should -Be $indexBefore
+    }
+
+    It 'a merge-managed file with uncommitted edits of yours is left out and named' {
+        if (-not $script:HasGit) { Set-ItResult -Skipped -Because 'git is not installed'; return }
+        $r = New-CommitRepo 'merge'
+        Add-Content -LiteralPath (Join-Path $r.dir '.gitignore') -Value 'my-private/'
+        $gi = Join-Path $r.dir '.gitignore'; Copy-Item -LiteralPath $gi -Destination (Join-Path $r.files '.gitignore') -Force
+        @($r.entries | Where-Object { $_.path -eq '.gitignore' })[0].rawSha256 = (Get-RawSha $gi)
+        Invoke-RunChanges $r
+        $res = Invoke-SetupCommit -Root $r.dir -DeclaredPaths $script:Declared -BackupEntries $r.entries -BackupFilesDir $r.files -CreatedRepository $false
+        $res.outcome | Should -Be 'committed'
+        @($res.skippedPaths) | Should -Be @('.gitignore')
+        @(Get-Committed $r.dir) | Should -Not -Contain '.gitignore'
+    }
+
+    It 'nothing changed by the run is "no changes"; a commit Git refuses is "commit failed" with the index restored' {
+        if (-not $script:HasGit) { Set-ItResult -Skipped -Because 'git is not installed'; return }
+        $r = New-CommitRepo 'outcomes'
+        (Invoke-SetupCommit -Root $r.dir -DeclaredPaths $script:Declared -BackupEntries $r.entries -BackupFilesDir $r.files -CreatedRepository $false).outcome | Should -Be 'no changes'
+        Invoke-RunChanges $r
+        $hook = Join-Path $r.dir '.git\hooks\pre-commit'
+        [IO.File]::WriteAllText($hook, "#!/bin/sh`nexit 1`n")
+        $headBefore = & git -C $r.dir rev-parse HEAD 2>$null
+        $res = Invoke-SetupCommit -Root $r.dir -DeclaredPaths $script:Declared -BackupEntries $r.entries -BackupFilesDir $r.files -CreatedRepository $false
+        $res.outcome | Should -Be 'commit failed'
+        (& git -C $r.dir rev-parse HEAD 2>$null) | Should -Be $headBefore
+        @(& git -C $r.dir diff --cached --name-only 2>$null) | Should -BeNullOrEmpty -Because 'the setup paths are unstaged again'
+    }
+
+    It 'an unqualified installation is not committed' {
+        $res = Invoke-SetupCommit -Root $script:CmDir -DeclaredPaths @('x') -BackupEntries @() -BlockReason 'the installation is not qualified (NOT READY)'
+        $res.outcome | Should -Be 'skipped'
+        $res.detail | Should -Match 'not qualified'
     }
 }
 

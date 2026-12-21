@@ -72,9 +72,9 @@ Describe 'Clean installation' {
         $m.schemaVersion | Should -Be 2
         $m.productVersion | Should -Be '0.10.0'
         $m.source.payloadCommit | Should -Be $script:Payload.source.commit
-        $m.source.sourceConfiguration | Should -Be 'O-CC4440DB'
-        $m.fileCount | Should -Be 203
-        @($m.files | Where-Object { $_.source -eq 'payload' }).Count | Should -Be 147
+        $m.source.sourceConfiguration | Should -Be 'O-12F46E66'
+        $m.fileCount | Should -Be 205
+        @($m.files | Where-Object { $_.source -eq 'payload' }).Count | Should -Be 149
         @($m.files | Where-Object { $_.source -eq 'generated' }).Count | Should -Be 55
         @($m.files | Where-Object { $_.kind -ne 'text' }).Count | Should -Be 0
         $s = Get-Json (Join-Path $script:Clean '.github\agent-docs\local\install-state.json')
@@ -104,7 +104,7 @@ Describe 'Clean installation' {
         $ids = @(Get-BackupIds $script:Clean)
         $ids.Count | Should -Be 1
         $bm = Get-Json (Join-Path $script:Clean ".github\agent-docs\local\installer-backups\$($ids[0])\backup-manifest.json")
-        $bm.schema | Should -Be 'faw-installer-backup/3'
+        $bm.schema | Should -Be 'faw-installer-backup/4'
         $bm.workspace | Should -Be ([IO.Path]::GetFullPath($script:Clean).TrimEnd('\')) -Because 'a set is bound to its workspace'
         $bm.status | Should -Be 'complete' -Because 'the run that wrote it completed'
         $s = Get-Json (Join-Path $script:Clean '.github\agent-docs\local\install-state.json')
@@ -124,7 +124,7 @@ Describe 'Clean installation' {
         $before = Get-Snapshot (Join-Path $script:Clean '.github\agents')
         $r = Invoke-InstallerProvision -Target $script:Clean -Sandbox $script:Base
         $r.ExitCode | Should -Be 0
-        $r.Output | Should -Match 'Organization sources: 0 written, 0 updated, 147 unchanged, 0 repaired, 0 replaced with your copy kept, 0 kept'
+        $r.Output | Should -Match 'Organization sources: 0 written, 0 updated, 149 unchanged, 0 repaired, 0 replaced with your copy kept in the backup, 0 kept'
         (Get-Snapshot (Join-Path $script:Clean '.github\agents')) | ConvertTo-Json | Should -Be ($before | ConvertTo-Json)
     }
 
@@ -160,7 +160,6 @@ Describe 'Clean installation' {
 Describe 'Preflight: ambiguous ownership and malformed configuration stop setup before any change' {
 
     It '<Case>' -TestCases @(
-        @{ Case = 'a user agent file in .github/agents'; Seed = { param($r) New-Item -ItemType Directory -Force (Join-Path $r '.github\agents') | Out-Null; [IO.File]::WriteAllText((Join-Path $r '.github\agents\mine.agent.md'), "---`nname: Mine`n---`n") }; Text = 'not part of the organization' }
         @{ Case = 'a user .mcp.json entry with a managed name'; Seed = { param($r) [IO.File]::WriteAllText((Join-Path $r '.mcp.json'), '{"mcpServers":{"fabric-readonly":{"type":"stdio","command":"my-own"}}}') }; Text = "your entry 'fabric-readonly' uses a name the organization manages" }
         @{ Case = 'a legacy .vscode/mcp.json entry with a managed name that an earlier setup did not write'; Seed = { param($r) New-Item -ItemType Directory -Force (Join-Path $r '.vscode') | Out-Null; [IO.File]::WriteAllText((Join-Path $r '.vscode\mcp.json'), '{"servers":{"microsoftDocs":{"type":"http","url":"https://example.invalid/mcp"}}}') }; Text = "the entry 'microsoftDocs' uses a name the organization manages" }
         @{ Case = 'an unreadable .mcp.json'; Seed = { param($r) [IO.File]::WriteAllText((Join-Path $r '.mcp.json'), '{ not json') }; Text = '\.mcp\.json cannot be read safely' }
@@ -242,15 +241,20 @@ Describe 'Upgrade from the output of the actual v0.9.0 installer' {
         @(Get-ChildItem -LiteralPath (Join-Path $script:Up '.github\agent-docs\local') -Filter 'mcp.json*.bak-*' -File).Count | Should -Be 0 -Because 'the MCP configuration is backed up once, not duplicated'
     }
 
-    It 'with -Repair: keeps the user hook, keeps your edits as .user copies and installs the qualified files' -Skip:(-not $script:HasV090) {
+    It 'with -Repair: keeps the user hook, keeps your edits in the verified backup set and installs the qualified files' -Skip:(-not $script:HasV090) {
         [IO.File]::ReadAllText((Join-Path $script:Up '.github\hooks\my-hook.json')) | Should -Match 'echo hi'
-        $skillCopy = @(Get-ChildItem -LiteralPath (Join-Path $script:Up '.github\skills\fabric-tmdl') -Filter 'SKILL.md.user-*')
-        $skillCopy.Count | Should -Be 1
-        [IO.File]::ReadAllText($skillCopy[0].FullName) | Should -Match 'My own TMDL note\.'
         [IO.File]::ReadAllText((Join-Path $script:Up '.github\skills\fabric-tmdl\SKILL.md')) | Should -Be (Get-OrgPayloadFileText '.github/skills/fabric-tmdl/SKILL.md')
-        $agentCopy = @(Get-ChildItem -LiteralPath (Join-Path $script:Up '.github\agents') -Filter '014-dax.agent.md.user-*')
-        $agentCopy.Count | Should -Be 1
-        [IO.File]::ReadAllText($agentCopy[0].FullName) | Should -Match 'My DAX tweak\.'
+        @(Get-ChildItem -LiteralPath (Join-Path $script:Up '.github\skills\fabric-tmdl') -Filter '*.user-*' -Recurse).Count | Should -Be 0 -Because 'a copy inside an official skill folder would change that skill'
+        $m = Get-Json (Join-Path $script:Up '.github\agent-docs\installed-manifest.json')
+        $set = Join-Path $script:Up ".github\agent-docs\local\installer-backups\$script:UpgradeBackup"
+        foreach ($c in @(@{ p = '.github/skills/fabric-tmdl/SKILL.md'; t = 'My own TMDL note\.' }, @{ p = '.github/agents/014-dax.agent.md'; t = 'My DAX tweak\.' })) {
+            $rec = @($m.replacedOfficial | Where-Object { $_.path -eq $c.p })
+            $rec.Count | Should -Be 1 -Because "$($c.p) is recorded as replaced"
+            $rec[0].backup | Should -Be ".github/agent-docs/local/installer-backups/$script:UpgradeBackup/files/$($c.p)"
+            [IO.File]::ReadAllText((Join-Path $set ('files\' + ($c.p -replace '/', '\')))) | Should -Match $c.t
+        }
+        $script:UpRun.Output | Should -Match 'your previous version of \.github/skills/fabric-tmdl/SKILL\.md is kept in the backup'
+        (Get-Json (Join-Path $script:Up '.github\agent-docs\tool-status.json')).officialContentBackup.backupSet | Should -Be $script:UpgradeBackup
     }
 
     It 'does not write the retired settings and does not remove the values v0.9.0 wrote' -Skip:(-not $script:HasV090) {
@@ -272,11 +276,11 @@ Describe 'Upgrade from the output of the actual v0.9.0 installer' {
     It 'an authorised repair restores the qualified source and keeps the user version next to it' -Skip:(-not $script:HasV090) {
         $r = Invoke-InstallerProvision -Target $script:Up -Sandbox $script:Base -Arguments '-Repair'
         $r.ExitCode | Should -Be 0
-        $r.Output | Should -Match '1 replaced with your copy kept'
+        $r.Output | Should -Match '1 replaced with your copy kept in the backup'
         [IO.File]::ReadAllText((Join-Path $script:Up '.github\agent-org\roles\014-dax.md')) | Should -Be (Get-OrgPayloadFileText '.github/agent-org/roles/014-dax.md')
-        $copy = @(Get-ChildItem -LiteralPath (Join-Path $script:Up '.github\agent-org\roles') -Filter '014-dax.md.user-*')
-        $copy.Count | Should -Be 1
-        [IO.File]::ReadAllText($copy[0].FullName) | Should -Match 'User edit\.'
+        $rec = @((Get-Json (Join-Path $script:Up '.github\agent-docs\installed-manifest.json')).replacedOfficial | Where-Object { $_.path -eq '.github/agent-org/roles/014-dax.md' })
+        $rec.Count | Should -Be 1
+        [IO.File]::ReadAllText((Join-Path $script:Up ($rec[0].backup -replace '/', '\'))) | Should -Match 'User edit\.'
     }
 
     It 'an interrupted run is resumed by the next run, which keeps the first backup as the rollback point' -Skip:(-not $script:HasV090) {
@@ -380,7 +384,7 @@ Describe 'Readiness and resume edge cases' {
         $r2 = Invoke-InstallerProvision -Target $ws -Sandbox $script:Base
         $r2.ExitCode | Should -Be 0 -Because (($r2.Output -split "`n" | Select-Object -Last 10) -join "`n")
         @(Get-ChildItem -LiteralPath (Join-Path $ws '.github\agents') -Filter '*.user-*' -File -ErrorAction SilentlyContinue).Count | Should -Be $before
-        $r2.Output | Should -Not -Match 'changed agent kept as'
+        $r2.Output | Should -Not -Match 'your changed agent is kept in the backup'
     }
 }
 
@@ -556,6 +560,94 @@ Describe 'Installer Health integrity: complete inventory, trusted scripts, machi
             Test-Path -LiteralPath $marker | Should -BeFalse -Because 'scripts that differ from the embedded payload are not run'
         } finally { [IO.File]::WriteAllBytes($gen, $orig) }
     }
+
+    It 'MCP readiness is evaluated from the current .mcp.json content (I-90 .. I-97)' {
+        $mcp = Join-Path $script:H '.mcp.json'
+        $envRec = Join-Path $script:H '.github\agent-docs\local\agent-org-environment.json'
+        $origMcp = [IO.File]::ReadAllBytes($mcp); $origEnv = [IO.File]::ReadAllBytes($envRec); $stamp = (Get-Item -LiteralPath $mcp).LastWriteTimeUtc
+        $mcpActions = { param($j) @(@($j.actions) | Where-Object { $_ -match 'MCP|mcp\.json' }) }
+        try {
+            # I-90 valid: every required binding valid now, nothing stale, no MCP action; never READY from the installer alone
+            $j = (Invoke-Health '-Json').Output | ConvertFrom-Json
+            $j.mcp.fileState | Should -Be 'present'
+            @($j.mcp.configurationValid).Count | Should -BeGreaterThan 0
+            @(& $mcpActions $j) | Should -BeNullOrEmpty
+            $j.status | Should -Not -Be 'READY' -Because 'folder trust is not granted in the sandbox (I-97: other NOT READY causes stay visible)'
+            # I-95 a change of your own entries only: a note, not an action
+            $doc = [IO.File]::ReadAllText($mcp) | ConvertFrom-Json
+            $doc.mcpServers | Add-Member -NotePropertyName 'my-own' -NotePropertyValue ([pscustomobject]@{ type = 'stdio'; command = 'my-tool' })
+            [IO.File]::WriteAllText($mcp, ($doc | ConvertTo-Json -Depth 8))
+            $j = (Invoke-Health '-Json').Output | ConvertFrom-Json
+            @(& $mcpActions $j) | Should -BeNullOrEmpty
+            $j.mcp.contentChangedSinceDetection | Should -BeTrue
+            # I-93 + I-94 a managed binding changed with the timestamp left as it was: not valid and STALE
+            $doc = [Text.Encoding]::UTF8.GetString($origMcp) | ConvertFrom-Json
+            $key = @($doc.mcpServers.PSObject.Properties | Where-Object { $_.Value.type -eq 'http' } | Select-Object -First 1)[0].Name
+            $doc.mcpServers.$key.url = 'https://example.invalid/mcp'
+            [IO.File]::WriteAllText($mcp, ($doc | ConvertTo-Json -Depth 8)); (Get-Item -LiteralPath $mcp).LastWriteTimeUtc = $stamp
+            $j = (Invoke-Health '-Json').Output | ConvertFrom-Json
+            @($j.mcp.configurationInvalid) -join ' ' | Should -Match ([regex]::Escape($key))
+            @($j.mcp.stale) -join ' ' | Should -Match ([regex]::Escape($key))
+            @(& $mcpActions $j) -join ' ' | Should -Match 'STALE'
+            # I-92 malformed
+            [IO.File]::WriteAllText($mcp, '{ "mcpServers": { ')
+            $j = (Invoke-Health '-Json').Output | ConvertFrom-Json
+            $j.mcp.fileState | Should -Be 'malformed'
+            @(& $mcpActions $j) -join ' ' | Should -Match 'cannot be read'
+            # I-91 removed
+            Remove-Item -LiteralPath $mcp
+            $r = Invoke-Health '-Json'; $j = $r.Output | ConvertFrom-Json
+            $j.mcp.fileState | Should -Be 'absent'
+            @(& $mcpActions $j) -join ' ' | Should -Match '\.mcp\.json is missing'
+            $r.ExitCode | Should -Be 3
+            # I-96 recorded-vs-current mismatch: the file is unchanged, the record of the last detection is not
+            [IO.File]::WriteAllBytes($mcp, $origMcp)
+            $e = [Text.Encoding]::UTF8.GetString($origEnv) | ConvertFrom-Json
+            $srv = @($e.servers.PSObject.Properties | Where-Object { $_.Value.configurationState -eq 'valid' } | Select-Object -First 1)[0]
+            $srv.Value.configurationState = 'absent'
+            [IO.File]::WriteAllText($envRec, ($e | ConvertTo-Json -Depth 10))
+            $j = (Invoke-Health '-Json').Output | ConvertFrom-Json
+            @($j.mcp.stale).Count | Should -BeGreaterThan 0
+            @(& $mcpActions $j) -join ' ' | Should -Match 'STALE'
+        } finally { [IO.File]::WriteAllBytes($mcp, $origMcp); [IO.File]::WriteAllBytes($envRec, $origEnv) }
+    }
+
+    It 'GOV-04: the qualified session-event reader and ownership library are delivered, and the hook fails closed without them' {
+        foreach ($rel in '.github/agent-org/runtime/session-events.ps1', '.github/agent-org/runtime/ownership.ps1', '.github/agent-org/runtime/governance-hook.ps1', '.github/agent-org/runtime/authorization.ps1') {
+            (Get-FileHash -LiteralPath (Join-Path $script:H ($rel -replace '/', '\')) -Algorithm SHA256).Hash | Should -Be $script:Payload.files[$rel].sha256 -Because "$rel is the qualified version"
+        }
+        $script:Payload.files['.github/agent-org/runtime/governance-hook.ps1'].sha256 | Should -Match '^EA7EE7F0'
+        $script:Payload.files['.github/agent-org/runtime/authorization.ps1'].sha256 | Should -Match '^23BFAF5B'
+        $m = Get-Json (Join-Path $script:H '.github\agent-docs\installed-manifest.json')
+        @($m.files | Where-Object { $_.path -in @('.github/agent-org/runtime/session-events.ps1', '.github/agent-org/runtime/ownership.ps1') }).Count | Should -Be 2
+        (Get-Json (Join-Path $script:H '.github\agent-docs\local\governance-execution.json')).status | Should -Be 'DEMONSTRATED'
+        $se = Join-Path $script:H '.github\agent-org\runtime\session-events.ps1'
+        $orig = [IO.File]::ReadAllBytes($se)
+        $tool = Join-Path $script:H '.github\agent-org\tools\Install-GovernanceHooks.ps1'
+        try {
+            Remove-Item -LiteralPath $se
+            $v = Invoke-BoundedChild -FilePath $script:Ps -Arguments "-NoProfile -ExecutionPolicy RemoteSigned -File `"$tool`" -WorkspaceRoot `"$script:H`" -Verify" -Environment $script:HEnv -TimeoutSec 300
+            $v.ExitCode | Should -Not -Be 0
+            $v.Output | Should -Match 'GOVERNANCE-EXECUTION NOT DEMONSTRATED'
+            $v.Output | Should -Match 'expected allow, got (block|deny)' -Because 'without the reader the hook denies; it never allows'
+            $j = (Invoke-Health '-Json').Output | ConvertFrom-Json
+            $j.status | Should -Match '^NOT READY'
+            @($j.integrity.missing) | Should -Contain '.github/agent-org/runtime/session-events.ps1'
+        } finally {
+            [IO.File]::WriteAllBytes($se, $orig)
+            $v = Invoke-BoundedChild -FilePath $script:Ps -Arguments "-NoProfile -ExecutionPolicy RemoteSigned -File `"$tool`" -WorkspaceRoot `"$script:H`" -Verify" -Environment $script:HEnv -TimeoutSec 300
+        }
+        $v.Output | Should -Match 'GOVERNANCE-EXECUTION DEMONSTRATED'
+    }
+
+    It 'an unexpected error in -Json mode is still one JSON document, without a prompt' {
+        $r = Invoke-BoundedChild -FilePath $script:Ps -Arguments "-NoProfile -ExecutionPolicy Bypass -File `"$script:Installer`" -VerifyRoot `"C:\bad|path`" -Json" -Environment $script:HEnv -TimeoutSec 120
+        $r.TimedOut | Should -BeFalse -Because 'no prompt waits for input'
+        $r.ExitCode | Should -Be 1
+        $j = $r.Output | ConvertFrom-Json
+        $j.status | Should -Be 'ERROR'
+        $j.exitCode | Should -Be 1
+    }
 }
 
 Describe 'Governance activation: the active binding is replaced only by a validated candidate' {
@@ -650,5 +742,227 @@ Describe 'Your files and concurrent runs' {
         $r.Output | Should -Match "backup set $($s.backupId) is not usable"
         (Get-Json (Join-Path $ws '.github\agent-docs\local\install-state.json')).backupId | Should -Not -Be $s.backupId
         Test-Path -LiteralPath $set | Should -BeTrue -Because 'the damaged set is kept as it is'
+    }
+}
+
+Describe 'Ownership: personal content is preserved, collisions stop, official content is replaced after a backup (I-10 .. I-89, I-R1 .. I-R4)' {
+    BeforeAll {
+        $script:Ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+        $script:Own = Join-Path $script:Base 'own'
+        $agents = Join-Path $script:Own '.github\agents'; $skills = Join-Path $script:Own '.github\skills'
+        New-Item -ItemType Directory -Path $agents, (Join-Path $skills 'my-notes'), (Join-Path $skills 'odd') -Force | Out-Null
+        [IO.File]::WriteAllText((Join-Path $agents '999-rogue.agent.md'), "---`nname: 'rogue'`ndescription: mine`n---`nMy personal agent.`n")
+        [IO.File]::WriteAllText((Join-Path $skills 'my-notes\SKILL.md'), "---`nname: my-notes`ndescription: mine`n---`nNotes.`n")
+        [IO.File]::WriteAllText((Join-Path $skills 'odd\SKILL.md'), "No frontmatter at all.`n")
+        $script:PersonalPaths = @('.github\agents\999-rogue.agent.md', '.github\skills\my-notes\SKILL.md', '.github\skills\odd\SKILL.md')
+        function Get-PersonalHashes { $o = [ordered]@{}; foreach ($p in $script:PersonalPaths) { $o[$p] = (Get-FileHash -LiteralPath (Join-Path $script:Own $p) -Algorithm SHA256).Hash }; $o }
+        # Every file in .github/agents, generated/provenance.json and .github/skills, as the handoff prescribes.
+        function Get-OrgSnapshot { $o = [ordered]@{}; foreach ($d in '.github\agents', '.github\skills', '.github\agent-org\generated') { foreach ($f in @(Get-ChildItem -LiteralPath (Join-Path $script:Own $d) -Recurse -File -ErrorAction SilentlyContinue | Sort-Object FullName)) { $o[$f.FullName.Substring($script:Own.Length)] = (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash } }; $o }
+        function Assert-SameSnapshot($Before, $After) { foreach ($k in $Before.Keys) { $After[$k] | Should -Be $Before[$k] -Because "$k is unchanged" }; @($After.Keys | Where-Object { -not $Before.Contains($_) }) | Should -BeNullOrEmpty }
+        $script:PersonalBefore = Get-PersonalHashes
+        $script:OwnRun = Invoke-InstallerProvision -Target $script:Own -Sandbox $script:Base
+    }
+
+    It 'I-10 / I-86 / I-88: personal agents and skills are preserved byte for byte, listed separately, never counted or recorded' {
+        $script:OwnRun.ExitCode | Should -Be 0 -Because (($script:OwnRun.Output -split "`n" | Select-Object -Last 15) -join "`n")
+        $script:OwnRun.Output | Should -Match 'Agents generated: 54 of 54'
+        $script:OwnRun.Output | Should -Match 'agent: \.github/agents/999-rogue\.agent\.md'
+        $script:OwnRun.Output | Should -Match 'Note: \.github/skills/odd/'
+        $now = Get-PersonalHashes
+        foreach ($k in $script:PersonalBefore.Keys) { $now[$k] | Should -Be $script:PersonalBefore[$k] -Because "$k is yours" }
+        $m = Get-Json (Join-Path $script:Own '.github\agent-docs\installed-manifest.json')
+        @($m.files | Where-Object { $_.path -match '999-rogue|my-notes|/odd/' }) | Should -BeNullOrEmpty
+        @($m.personal.agents) | Should -Be @('999-rogue.agent.md')
+        @($m.personal.skills) | Should -Be @('my-notes')
+        $prov = Get-Json (Join-Path $script:Own '.github\agent-org\generated\provenance.json')
+        @($prov.agents).Count | Should -Be 54
+        ([IO.File]::ReadAllText((Join-Path $script:Own '.github\agent-org\generated\provenance.json'))) | Should -Not -Match 'rogue'
+        Test-Path -LiteralPath (Join-Path $script:Own '.github\agents-preserved') | Should -BeFalse -Because 'personal agents are never moved'
+        $j = (Invoke-BoundedChild -FilePath $script:Ps -Arguments "-NoProfile -ExecutionPolicy Bypass -File `"$script:Installer`" -VerifyRoot `"$script:Own`" -Json" -TimeoutSec 300).Output | ConvertFrom-Json
+        $j.integrity.agents | Should -Be 54
+        $j.integrity.houseSkills | Should -Be 11
+        @($j.integrity.personalAgents) | Should -Be @('999-rogue.agent.md')
+        @($j.integrity.ownershipProblems) | Should -BeNullOrEmpty
+        $j.status | Should -Not -Match '^NOT READY'
+    }
+
+    It '<Case>: stops before any change with exit 4, names the conflict and keeps your file' -TestCases @(
+        @{ Case = 'I-82 personal agent with an official name'; Rel = '.github\agents\998-my-dax.agent.md'; Text = "---`nname: '  dax agent '`n---`nMine.`n"; Expect = 'COLLISION' }
+        @{ Case = 'I-83 agent without a name'; Rel = '.github\agents\997-noname.agent.md'; Text = "No frontmatter.`n"; Expect = 'AMBIGUOUS' }
+        @{ Case = 'I-84 orphan copy of a generated agent'; Rel = '.github\agents\996-old-dax.agent.md'; Text = $null; Expect = 'COLLISION' }
+        @{ Case = 'I-87 personal skill with an official skill name'; Rel = '.github\skills\my-tmdl\SKILL.md'; Text = "---`nname: 'Fabric-TMDL'`n---`nMine.`n"; Expect = 'COLLISION' }
+    ) {
+        param($Case, $Rel, $Text, $Expect)
+        $f = Join-Path $script:Own $Rel
+        New-Item -ItemType Directory -Path (Split-Path $f -Parent) -Force | Out-Null
+        if ($null -eq $Text) { Copy-Item -LiteralPath (Join-Path $script:Own '.github\agents\014-dax.agent.md') -Destination $f } else { [IO.File]::WriteAllText($f, $Text) }
+        $mine = (Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash
+        $before = Get-OrgSnapshot
+        try {
+            $r = Invoke-InstallerProvision -Target $script:Own -Sandbox $script:Base
+            $r.ExitCode | Should -Be 4 -Because (($r.Output -split "`n" | Select-Object -Last 12) -join "`n")
+            $r.Output | Should -Match 'OWNERSHIP CONFLICT'
+            $r.Output | Should -Match $Expect
+            $r.Output | Should -Match ([regex]::Escape(($Rel -replace '\\', '/').Replace('/SKILL.md', '/')))
+            $r.Output | Should -Match 'nothing was changed'
+            (Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash | Should -Be $mine
+            Assert-SameSnapshot $before (Get-OrgSnapshot)
+        } finally { Remove-Item -LiteralPath $f -Force; if ($Rel -like '*my-tmdl*') { Remove-Item -LiteralPath (Split-Path $f -Parent) -Force } }
+    }
+
+    It 'I-85a: a fresh install over a file of yours at an official agent path stops, keeps it and creates no provenance' {
+        $ws = Join-Path $script:Base 'own-85a'
+        New-Item -ItemType Directory -Path (Join-Path $ws '.github\agents') -Force | Out-Null
+        $f = Join-Path $ws '.github\agents\021-report-planning-ux.agent.md'
+        [IO.File]::WriteAllText($f, "---`nname: my planner`n---`nMine.`n")
+        $r = Invoke-InstallerProvision -Target $ws -Sandbox $script:Base
+        $r.ExitCode | Should -Be 4 -Because (($r.Output -split "`n" | Select-Object -Last 12) -join "`n")
+        $r.Output | Should -Match '\.github/agents/021-report-planning-ux\.agent\.md - COLLISION'
+        [IO.File]::ReadAllText($f) | Should -Be "---`nname: my planner`n---`nMine.`n"
+        Test-Path -LiteralPath (Join-Path $ws '.github\agent-org\generated\provenance.json') | Should -BeFalse
+    }
+
+    It 'I-85b / I-89: a changed official agent or house skill stops without authorization; -Repair backs it up and restores the qualified version' {
+        $agent = Join-Path $script:Own '.github\agents\021-report-planning-ux.agent.md'
+        $skill = Join-Path $script:Own '.github\skills\fabric-tmdl\SKILL.md'
+        [IO.File]::WriteAllText($agent, "---`nname: hand replaced`n---`nMy replacement.`n")
+        Add-Content -LiteralPath $skill -Value 'My own TMDL note.'
+        $agentMine = (Get-FileHash -LiteralPath $agent).Hash; $skillMine = (Get-FileHash -LiteralPath $skill).Hash
+        $declined = Invoke-InstallerProvision -Target $script:Own -Sandbox $script:Base
+        $declined.ExitCode | Should -Be 3 -Because (($declined.Output -split "`n" | Select-Object -Last 12) -join "`n")
+        $declined.Output | Should -Match '\.github/agents/021-report-planning-ux\.agent\.md'
+        $declined.Output | Should -Match '\.github/skills/fabric-tmdl/SKILL\.md'
+        (Get-FileHash -LiteralPath $agent).Hash | Should -Be $agentMine
+        (Get-FileHash -LiteralPath $skill).Hash | Should -Be $skillMine
+        $script:RepairRun = Invoke-InstallerProvision -Target $script:Own -Sandbox $script:Base -Arguments '-Repair'
+        $script:RepairRun.ExitCode | Should -Be 0 -Because (($script:RepairRun.Output -split "`n" | Select-Object -Last 12) -join "`n")
+        [IO.File]::ReadAllText($skill) | Should -Be (Get-OrgPayloadFileText '.github/skills/fabric-tmdl/SKILL.md')
+        [IO.File]::ReadAllText($agent) | Should -Match 'GENERATED by \.github/agent-org/tools/Build-AgentOrganization\.ps1'
+        $m = Get-Json (Join-Path $script:Own '.github\agent-docs\installed-manifest.json')
+        foreach ($c in @(@{ p = '.github/agents/021-report-planning-ux.agent.md'; h = $agentMine }, @{ p = '.github/skills/fabric-tmdl/SKILL.md'; h = $skillMine })) {
+            $rec = @($m.replacedOfficial | Where-Object { $_.path -eq $c.p })
+            $rec.Count | Should -Be 1
+            (Get-FileHash -LiteralPath (Join-Path $script:Own ($rec[0].backup -replace '/', '\'))).Hash | Should -Be $c.h -Because 'the verified backup holds your version'
+            $script:RepairRun.Output | Should -Match ([regex]::Escape($rec[0].backup))
+        }
+        $now = Get-PersonalHashes
+        foreach ($k in $script:PersonalBefore.Keys) { $now[$k] | Should -Be $script:PersonalBefore[$k] -Because "$k is yours" }
+    }
+
+    It 'I-R1 / I-R2 / I-R3: a missing official agent and house skill are restored; a recorded retired agent is removed after its backup' {
+        Remove-Item -LiteralPath (Join-Path $script:Own '.github\agents\013-tmdl.agent.md')
+        Remove-Item -LiteralPath (Join-Path $script:Own '.github\skills\fabric-pipelines') -Recurse
+        $retired = Join-Path $script:Own '.github\agents\097-retired.agent.md'
+        Copy-Item -LiteralPath (Join-Path $script:Own '.github\agents\014-dax.agent.md') -Destination $retired
+        $mp = Join-Path $script:Own '.github\agent-docs\installed-manifest.json'
+        $m = Get-Json $mp
+        $m.files = @($m.files) + @([pscustomobject]@{ path = '.github/agents/097-retired.agent.md'; kind = 'text'; eol = 'lf'; sha256 = (Get-FileHash -LiteralPath $retired).Hash; source = 'generated' })
+        [IO.File]::WriteAllText($mp, ($m | ConvertTo-Json -Depth 6))
+        $r = Invoke-InstallerProvision -Target $script:Own -Sandbox $script:Base
+        $r.ExitCode | Should -Be 0 -Because (($r.Output -split "`n" | Select-Object -Last 12) -join "`n")
+        Test-Path -LiteralPath (Join-Path $script:Own '.github\agents\013-tmdl.agent.md') | Should -BeTrue
+        foreach ($rel in @($script:Payload.files.Keys | Where-Object { $_ -like '.github/skills/fabric-pipelines/*' })) { [IO.File]::ReadAllText((Join-Path $script:Own ($rel -replace '/', '\'))) | Should -Be (Get-OrgPayloadFileText $rel) }
+        Test-Path -LiteralPath $retired | Should -BeFalse
+        $r.Output | Should -Match 'Retired agent file of an earlier release: \.github/agents/097-retired\.agent\.md'
+        $m2 = Get-Json $mp
+        @($m2.retiredAgents) | Should -Contain '.github/agents/097-retired.agent.md'
+        $set = Join-Path $script:Own ".github\agent-docs\local\installer-backups\$($m2.backupId)"
+        Test-Path -LiteralPath (Join-Path $set 'files\.github\agents\097-retired.agent.md') | Should -BeTrue
+    }
+
+    It 'I-R4: a second run right after a successful one changes no organization file and no personal file' {
+        $prov = Join-Path $script:Own '.github\agent-org\generated\provenance.json'
+        $provBody = { ([IO.File]::ReadAllText($prov)) -replace '"(generatedAt|detectedAt)":\s*"[^"]*"', '' }
+        $before = Get-OrgSnapshot; $provBefore = & $provBody
+        $r = Invoke-InstallerProvision -Target $script:Own -Sandbox $script:Base
+        $r.ExitCode | Should -Be 0
+        $r.Output | Should -Match 'Organization sources: 0 written, 0 updated, \d+ unchanged, 0 repaired, 0 replaced'
+        # provenance.json records the time of each generation and environment detection; everything else in it is unchanged
+        (& $provBody) | Should -Be $provBefore
+        $after = Get-OrgSnapshot; $k = '\.github\agent-org\generated\provenance.json'; $before.Remove($k); $after.Remove($k)
+        Assert-SameSnapshot $before $after
+    }
+
+    It 'a rollback never touches personal agents and skills' {
+        $id = @(Get-BackupIds $script:Own)[-1]
+        $r = Invoke-BoundedChild -FilePath $script:Ps -Arguments "-NoProfile -ExecutionPolicy Bypass -File `"$script:Installer`" -Rollback `"$script:Own`" -BackupId $id" -TimeoutSec 300
+        $r.ExitCode | Should -Be 0 -Because $r.Output
+        $now = Get-PersonalHashes
+        foreach ($k in $script:PersonalBefore.Keys) { $now[$k] | Should -Be $script:PersonalBefore[$k] -Because "$k is yours" }
+        foreach ($sd in Get-ChildItem -LiteralPath (Join-Path $script:Own '.github\agent-docs\local\installer-backups') -Directory) {
+            @(Get-ChildItem -LiteralPath $sd.FullName -Recurse -File | Where-Object { $_.FullName -match '999-rogue|my-notes|\\odd\\' }) | Should -BeNullOrEmpty -Because 'personal content is never backed up'
+        }
+    }
+}
+
+Describe 'Rollback recovery is bound to its backup set; Health reports it even without an installed manifest' {
+    BeforeAll {
+        $script:Ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+        . (Get-InstallerFunctionLoader 'Get-BackupInventoryDigest')
+        function New-Set4([string]$Ws, [string]$Id, [string]$Workspace = $Ws, [string]$Status = 'complete') {
+            $set = Join-Path $Ws ".github\agent-docs\local\installer-backups\$Id"
+            New-Item -ItemType Directory -Path (Join-Path $set 'files\.github'), (Join-Path $Ws '.github') -Force | Out-Null
+            $entries = @()
+            foreach ($n in 'a', 'b') {
+                [IO.File]::WriteAllText((Join-Path $set "files\.github\$n.txt"), "$Id $n")
+                if (-not (Test-Path -LiteralPath (Join-Path $Ws ".github\$n.txt"))) { [IO.File]::WriteAllText((Join-Path $Ws ".github\$n.txt"), "current $n") }
+                $entries += [pscustomobject]@{ path = ".github/$n.txt"; existed = $true; rawSha256 = (Get-FileHash -LiteralPath (Join-Path $set "files\.github\$n.txt") -Algorithm SHA256).Hash; bytes = 1 }
+            }
+            $doc = [ordered]@{ schema = 'faw-installer-backup/4'; id = $Id; productVersion = '0.10.0'; workspace = [IO.Path]::GetFullPath($Workspace).TrimEnd('\'); status = $Status; inventory = [ordered]@{ entries = $entries.Count; sha256 = (Get-BackupInventoryDigest $entries) }; note = 'test'; entries = $entries }
+            [IO.File]::WriteAllText((Join-Path $set 'backup-manifest.json'), ($doc | ConvertTo-Json -Depth 5))
+            return $set
+        }
+        function Invoke-Rb([string]$Ws, [string]$Id) { $a = "-NoProfile -ExecutionPolicy Bypass -File `"$script:Installer`" -Rollback `"$Ws`""; if ($Id) { $a += " -BackupId $Id" }; Invoke-BoundedChild -FilePath $script:Ps -Arguments $a -TimeoutSec 300 }
+    }
+
+    It 'a backup inventory that lost an entry, a copy no entry lists, or a set of another workspace is refused before any change' {
+        $ws = Join-Path $script:Base 'rb4-inv'
+        $set = New-Set4 $ws '20000101-000000-aaaaaa'
+        $m = Get-Json (Join-Path $set 'backup-manifest.json'); $m.entries = @($m.entries | Select-Object -First 1)
+        [IO.File]::WriteAllText((Join-Path $set 'backup-manifest.json'), ($m | ConvertTo-Json -Depth 5))
+        $r = Invoke-Rb $ws '20000101-000000-aaaaaa'
+        $r.ExitCode | Should -Be 1; $r.Output | Should -Match 'does not match its recorded digest'
+        $ws2 = Join-Path $script:Base 'rb4-stray'
+        $set2 = New-Set4 $ws2 '20000101-000000-bbbbbb'
+        [IO.File]::WriteAllText((Join-Path $set2 'files\.github\extra.txt'), 'x')
+        $r = Invoke-Rb $ws2 '20000101-000000-bbbbbb'
+        $r.ExitCode | Should -Be 1; $r.Output | Should -Match 'no inventory entry'
+        $ws3 = Join-Path $script:Base 'rb4-other'
+        $null = New-Set4 $ws3 '20000101-000000-cccccc' -Workspace (Join-Path $script:Base 'somewhere-else')
+        $r = Invoke-Rb $ws3 '20000101-000000-cccccc'
+        $r.ExitCode | Should -Be 1; $r.Output | Should -Match 'belongs to the workspace'
+        foreach ($w in $ws, $ws2, $ws3) { [IO.File]::ReadAllText((Join-Path $w '.github\a.txt')) | Should -Be 'current a' }
+    }
+
+    It 'an interrupted rollback is completed on its own set; another set is refused; Health reports it without an installed manifest' {
+        $ws = Join-Path $script:Base 'rb4-bind'
+        $null = New-Set4 $ws '20000101-000000-aaaaaa'
+        $null = New-Set4 $ws '20000102-000000-bbbbbb'
+        $lock = [IO.File]::Open((Join-Path $ws '.github\b.txt'), 'Open', 'Read', 'Read')
+        try { $r = Invoke-Rb $ws '20000101-000000-aaaaaa'; $r.ExitCode | Should -Be 1 -Because $r.Output } finally { $lock.Dispose() }
+        $state = Join-Path $ws '.github\agent-docs\local\rollback-state.json'
+        $s1 = Get-Json $state
+        $s1.status | Should -Be 'failed'; $s1.backupSet | Should -Be '20000101-000000-aaaaaa'
+        $h = Invoke-BoundedChild -FilePath $script:Ps -Arguments "-NoProfile -ExecutionPolicy Bypass -File `"$script:Installer`" -VerifyRoot `"$ws`" -Json" -TimeoutSec 300
+        $h.ExitCode | Should -Be 1 -Because $h.Output
+        $hj = $h.Output | ConvertFrom-Json
+        $hj.status | Should -Match '^NOT READY \(a rollback of backup set 20000101-000000-aaaaaa did not complete'
+        $hj.installedManifest | Should -Be 'absent'
+        $other = Invoke-Rb $ws '20000102-000000-bbbbbb'
+        $other.ExitCode | Should -Be 1
+        $other.Output | Should -Match 'did not complete'
+        (Get-Json $state).backupSet | Should -Be '20000101-000000-aaaaaa' -Because 'the record is never re-attributed'
+        [IO.File]::ReadAllText((Join-Path $ws '.github\a.txt')) | Should -Be '20000101-000000-aaaaaa a' -Because 'set B was not applied'
+        $resume = Invoke-Rb $ws $null
+        $resume.ExitCode | Should -Be 0 -Because $resume.Output
+        $resume.Output | Should -Match 'Completing the rollback of backup set 20000101-000000-aaaaaa'
+        $s2 = Get-Json $state
+        $s2.status | Should -Be 'completed'; $s2.verified | Should -BeTrue
+        @($s2.attempts).Count | Should -Be 1
+        $s2.attempts[0].status | Should -Be 'failed'
+        [IO.File]::ReadAllText((Join-Path $ws '.github\b.txt')) | Should -Be '20000101-000000-aaaaaa b'
+        Remove-Item -LiteralPath $state
+        $h2 = Invoke-BoundedChild -FilePath $script:Ps -Arguments "-NoProfile -ExecutionPolicy Bypass -File `"$script:Installer`" -VerifyRoot `"$ws`" -Json" -TimeoutSec 300
+        $h2.ExitCode | Should -Be 2 -Because 'a completed recovery journal is not evidence of an incomplete rollback'
     }
 }
