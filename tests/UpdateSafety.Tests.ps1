@@ -420,6 +420,54 @@ Describe 'The setup commit holds only what the run changed (real Git)' {
         @(& git -C $r.dir diff --cached --name-only 2>$null) | Should -Be @('notes.txt')
     }
 
+    It 'a new repository: .gitignore and .gitattributes of yours that existed before setup are left out of the first commit' {
+        if (-not $script:HasGit) { Set-ItResult -Skipped -Because 'git is not installed'; return }
+        $d = Join-Path $script:CmDir 'first-commit'
+        New-Item -ItemType Directory -Path (Join-Path $d '.github\agent-org'), (Join-Path $d 'bk\files') -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path $d '.gitignore') -Value 'my-private/'
+        Set-Content -LiteralPath (Join-Path $d '.gitattributes') -Value '*.pbix binary'
+        $entries = @()
+        foreach ($rel in '.gitignore', '.gitattributes') {
+            Copy-Item -LiteralPath (Join-Path $d $rel) -Destination (Join-Path $d "bk\files\$rel")
+            $entries += [pscustomobject]@{ path = $rel; existed = $true; rawSha256 = (Get-RawSha (Join-Path $d $rel)) }
+        }
+        $entries += [pscustomobject]@{ path = '.github/agent-org/a.md'; existed = $false; rawSha256 = $null }
+        & git init -q $d 2>$null
+        Add-Content -LiteralPath (Join-Path $d '.git\info\exclude') -Value 'bk/'
+        Set-Content -LiteralPath (Join-Path $d '.github\agent-org\a.md') -Value 'org v1'
+        Add-Content -LiteralPath (Join-Path $d '.gitignore') -Value '/0 - Team of Agents Local Files/'
+        Add-Content -LiteralPath (Join-Path $d '.gitattributes') -Value '* text=auto eol=lf'
+        Push-Location -LiteralPath $d
+        try {
+            & git config user.name t 2>$null; & git config user.email t@t 2>$null
+            $res = Invoke-SetupCommit -Root $d -DeclaredPaths $script:Declared -BackupEntries $entries -BackupFilesDir (Join-Path $d 'bk\files') -CreatedRepository $true
+        } finally { Pop-Location }
+        $res.outcome | Should -Be 'committed' -Because $res.detail
+        @($res.skippedPaths | Sort-Object) | Should -Be @('.gitattributes', '.gitignore')
+        @(& git -C $d ls-tree -r --name-only HEAD 2>$null) | Should -Be @('.github/agent-org/a.md') -Because 'the committed tree holds only what setup alone wrote'
+        [IO.File]::ReadAllText((Join-Path $d '.gitignore')) | Should -Match 'my-private/' -Because 'your file and setup''s rules stay in the working tree'
+    }
+
+    It 'a new repository: .gitignore and .gitattributes that setup created are in the first commit' {
+        if (-not $script:HasGit) { Set-ItResult -Skipped -Because 'git is not installed'; return }
+        $d = Join-Path $script:CmDir 'first-commit-new'
+        New-Item -ItemType Directory -Path (Join-Path $d '.github\agent-org'), (Join-Path $d 'bk\files') -Force | Out-Null
+        $entries = @(foreach ($rel in '.gitignore', '.gitattributes', '.github/agent-org/a.md') { [pscustomobject]@{ path = $rel; existed = $false; rawSha256 = $null } })
+        & git init -q $d 2>$null
+        Add-Content -LiteralPath (Join-Path $d '.git\info\exclude') -Value 'bk/'
+        Set-Content -LiteralPath (Join-Path $d '.github\agent-org\a.md') -Value 'org v1'
+        Set-Content -LiteralPath (Join-Path $d '.gitignore') -Value '/0 - Team of Agents Local Files/'
+        Set-Content -LiteralPath (Join-Path $d '.gitattributes') -Value '* text=auto eol=lf'
+        Push-Location -LiteralPath $d
+        try {
+            & git config user.name t 2>$null; & git config user.email t@t 2>$null
+            $res = Invoke-SetupCommit -Root $d -DeclaredPaths $script:Declared -BackupEntries $entries -BackupFilesDir (Join-Path $d 'bk\files') -CreatedRepository $true
+        } finally { Pop-Location }
+        $res.outcome | Should -Be 'committed' -Because $res.detail
+        @($res.skippedPaths) | Should -BeNullOrEmpty
+        @(& git -C $d ls-tree -r --name-only HEAD 2>$null | Sort-Object) | Should -Be @('.gitattributes', '.github/agent-org/a.md', '.gitignore')
+    }
+
     It 'a merge-managed file with uncommitted edits of yours is left out and named' {
         if (-not $script:HasGit) { Set-ItResult -Skipped -Because 'git is not installed'; return }
         $r = New-CommitRepo 'merge'

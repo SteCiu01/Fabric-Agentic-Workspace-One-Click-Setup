@@ -67,7 +67,7 @@ Describe 'Release qualification of official house skills' {
         @($h.json.integrity.personalSkills) | Should -Be @('my-notes')
     }
 
-    It 'D5-I6: a file you added to an official house skill stops setup before any change (exit 4); it is kept, never adopted' {
+    It 'a file you added to an official house skill stops setup before any change (exit 4); it is kept, never adopted' {
         $f = Join-Path $script:Tmdl 'references\my-own-note.md'
         [IO.File]::WriteAllText($f, "My TMDL note.`n")
         $mine = (Get-FileHash -LiteralPath $f).Hash
@@ -90,7 +90,7 @@ Describe 'Release qualification of official house skills' {
         } finally { Remove-Item -LiteralPath $f -Force }
     }
 
-    It 'D5-I9: hidden and system files in an official house skill are neither enumerated, recorded nor required' {
+    It 'hidden and system files in an official house skill are neither enumerated, recorded nor required' {
         $ini = Join-Path $script:Tmdl 'desktop.ini'; $thumbs = Join-Path $script:Tmdl 'references\Thumbs.db'
         [IO.File]::WriteAllText($ini, "[.ShellClassInfo]`n"); [IO.File]::WriteAllText($thumbs, 'thumbs')
         (Get-Item -LiteralPath $ini -Force).Attributes = 'Hidden, System'; (Get-Item -LiteralPath $thumbs -Force).Attributes = 'Hidden'
@@ -106,7 +106,7 @@ Describe 'Release qualification of official house skills' {
         } finally { foreach ($x in $ini, $thumbs) { (Get-Item -LiteralPath $x -Force).Attributes = 'Normal'; Remove-Item -LiteralPath $x -Force } }
     }
 
-    It 'D5-I7: a release file the previous organization record does not hold is recorded only because it equals the release (EXTRA)' {
+    It 'a release file the previous organization record does not hold is recorded only because it equals the release (EXTRA)' {
         Set-PriorProvenance {
             param($pv)
             $files = [ordered]@{}; foreach ($p in $pv.officialSkillFiles.'fabric-tmdl'.PSObject.Properties) { if ($p.Name -ne 'references/validation.md') { $files[$p.Name] = [string]$p.Value } }
@@ -123,7 +123,7 @@ Describe 'Release qualification of official house skills' {
         (Invoke-Health).json.release.state | Should -Be 'QUALIFIED'
     }
 
-    It 'D5-I7: a provenance written before per-file tracking (UNVERIFIABLE) is re-recorded only when the folder equals the release' {
+    It 'a provenance written before per-file tracking (UNVERIFIABLE) is re-recorded only when the folder equals the release' {
         Set-PriorProvenance {
             param($pv)
             $pv.PSObject.Properties.Remove('officialSkillFiles')
@@ -138,7 +138,7 @@ Describe 'Release qualification of official house skills' {
         (Invoke-Health).json.release.state | Should -Be 'QUALIFIED'
     }
 
-    It 'D5-I6: a house-skill file the release retired is removed after a verified backup when unchanged' {
+    It 'a house-skill file the release retired is removed after a verified backup when unchanged' {
         $rel = '.github/skills/fabric-tmdl/references/retired-old.md'
         $f = Join-Path $script:W ($rel -replace '/', '\')
         [IO.File]::WriteAllText($f, "Shipped by an earlier release.`n")
@@ -154,7 +154,7 @@ Describe 'Release qualification of official house skills' {
         (Get-FileHash -LiteralPath $bk).Hash | Should -Be $h
     }
 
-    It 'D5-I4 / D5-I6: a retired house-skill file you changed needs authorization; -Repair removes it after a verified backup' {
+    It 'a retired house-skill file you changed needs authorization; -Repair removes it after a verified backup' {
         $rel = '.github/skills/fabric-tmdl/references/retired-changed.md'
         $f = Join-Path $script:W ($rel -replace '/', '\')
         [IO.File]::WriteAllText($f, "Shipped by an earlier release, then edited by you.`n")
@@ -188,11 +188,153 @@ Describe 'Release qualification of official house skills' {
         } finally { [IO.Directory]::Delete($j) }
     }
 
+    It 'a present generated file that no installation recorded is counted as unverified, never as unchanged' {
+        $mp = Join-Path $script:W '.github\agent-docs\installed-manifest.json'
+        $orig = [IO.File]::ReadAllBytes($mp)
+        try {
+            $m = Get-Json $mp
+            $m.files = @($m.files | Where-Object { $_.path -ne '.github/agents/013-tmdl.agent.md' })
+            [IO.File]::WriteAllText($mp, ($m | ConvertTo-Json -Depth 8))
+            $h = Invoke-Health
+            $h.code | Should -Be 1
+            @($h.json.release.unverified) | Should -Be @('.github/agents/013-tmdl.agent.md')
+            @($h.json.release.notRecorded) | Should -Contain '.github/agents/013-tmdl.agent.md'
+            $h.json.release.unchanged | Should -Be ($h.json.release.official - 1)
+            ($h.json.release.unchanged + @($h.json.release.modified).Count + @($h.json.release.missing).Count + @($h.json.release.unverified).Count) | Should -Be $h.json.release.official
+            $h.json.release.state | Should -Be 'NOT QUALIFIED'
+        } finally { [IO.File]::WriteAllBytes($mp, $orig) }
+    }
+
+    It 'an official house-skill folder that cannot be read completely stops setup (exit 4) and is never qualified' {
+        $locked = Join-Path $script:Tmdl 'references\locked'
+        New-Item -ItemType Directory -Path $locked -Force | Out-Null
+        [IO.File]::WriteAllText((Join-Path $locked 'inside.md'), "unreadable`n")
+        $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User
+        $rule = New-Object Security.AccessControl.FileSystemAccessRule($sid, 'ListDirectory', 'Deny')
+        $acl = Get-Acl -LiteralPath $locked; $acl.AddAccessRule($rule); Set-Acl -LiteralPath $locked -AclObject $acl
+        try {
+            $before = (Get-FileHash -LiteralPath (Join-Path $script:Tmdl 'SKILL.md')).Hash
+            $r = Invoke-InstallerProvision -Target $script:W -Sandbox $script:Base -Arguments '-Repair'
+            $r.ExitCode | Should -Be 4 -Because (($r.Output -split "`n" | Select-Object -Last 12) -join "`n")
+            $r.Output | Should -Match '\.github/skills/fabric-tmdl/ - UNREADABLE'
+            (Get-FileHash -LiteralPath (Join-Path $script:Tmdl 'SKILL.md')).Hash | Should -Be $before
+            $h = Invoke-Health
+            $h.code | Should -Be 1
+            @($h.json.release.unreadable).Count | Should -BeGreaterThan 0
+            $h.json.release.state | Should -Be 'NOT QUALIFIED'
+        } finally {
+            $acl = Get-Acl -LiteralPath $locked; [void]$acl.RemoveAccessRule($rule); Set-Acl -LiteralPath $locked -AclObject $acl
+            Remove-Item -LiteralPath $locked -Recurse -Force
+        }
+        (Invoke-Health).json.release.state | Should -Be 'QUALIFIED' -Because 'the readable folder is qualified again (control)'
+    }
+
+    It 'a damaged official file that an installation recorded is repaired after a verified backup' {
+        $rel = '.github/skills/fabric-tmdl/references/sources.md'
+        $f = Join-Path $script:W ($rel -replace '/', '\')
+        [IO.File]::WriteAllBytes($f, [byte[]]@())
+        $r = Invoke-InstallerProvision -Target $script:W -Sandbox $script:Base
+        $r.ExitCode | Should -Be 0 -Because (($r.Output -split "`n" | Select-Object -Last 12) -join "`n")
+        $r.Output | Should -Match 'Organization sources: 0 written, 0 updated, \d+ unchanged, 1 repaired'
+        [IO.File]::ReadAllText($f) | Should -Be (Get-OrgPayloadFileText $rel)
+        $m = Get-Json (Join-Path $script:W '.github\agent-docs\installed-manifest.json')
+        $bm = Get-Json (Join-Path $script:W ".github\agent-docs\local\installer-backups\$($m.backupId)\backup-manifest.json")
+        @($bm.entries | Where-Object { $_.path -eq $rel -and $_.existed }).Count | Should -Be 1
+    }
+
     It 'personal agents and skills are byte-identical after every run above' {
         $now = Get-PersonalHashes
         foreach ($k in $script:PersonalBefore.Keys) { $now[$k] | Should -Be $script:PersonalBefore[$k] -Because "$k is yours" }
         $m = Get-Json (Join-Path $script:W '.github\agent-docs\installed-manifest.json')
         @($m.files | Where-Object { $_.path -match '999-rogue|my-notes' }) | Should -BeNullOrEmpty
+    }
+}
+
+Describe 'Ownership comes before repair: a damaged-looking file of yours is never repaired' {
+    It 'unrecorded empty, UTF-16 and NUL-byte files at official house-skill paths stop a fresh installation (exit 4) and stay as they are' {
+        $ws = Join-Path $script:Base 'fresh'
+        $files = [ordered]@{
+            '.github\skills\fabric-tmdl\SKILL.md'       = [byte[]]@()
+            '.github\skills\fabric-pipelines\SKILL.md'  = [Text.Encoding]::Unicode.GetBytes("---`nname: my notes`n---`n")
+            '.github\skills\fabric-cli-policy\SKILL.md' = [byte[]](65, 0, 66, 10)
+        }
+        foreach ($k in $files.Keys) { $f = Join-Path $ws $k; New-Item -ItemType Directory -Path (Split-Path $f -Parent) -Force | Out-Null; [IO.File]::WriteAllBytes($f, $files[$k]) }
+        $r = Invoke-InstallerProvision -Target $ws -Sandbox $script:Base -Arguments '-Repair'
+        $r.ExitCode | Should -Be 4 -Because (($r.Output -split "`n" | Select-Object -Last 12) -join "`n")
+        foreach ($k in $files.Keys) {
+            $r.Output | Should -Match ([regex]::Escape((Split-Path ($k -replace '\\', '/') -Parent).Replace('\', '/') + '/ - COLLISION'))
+            [IO.File]::ReadAllBytes((Join-Path $ws $k)) | Should -Be $files[$k] -Because "$k is yours"
+        }
+        Test-Path -LiteralPath (Join-Path $ws '.github\agent-org\generated\provenance.json') | Should -BeFalse
+        Test-Path -LiteralPath (Join-Path $ws '.github\agent-docs\local\installer-backups') | Should -BeFalse -Because 'nothing was changed, so nothing was backed up'
+    }
+
+    Context 'the decision for one managed file' {
+        BeforeAll {
+            . (Get-InstallerFunctionLoader 'Get-ManagedFileDecision', 'Test-CorruptText')
+            $script:D = Join-Path $script:Base 'decision'
+            New-Item -ItemType Directory -Path $script:D -Force | Out-Null
+            [IO.File]::WriteAllBytes((Join-Path $script:D 'empty.md'), [byte[]]@())
+            [IO.File]::WriteAllBytes((Join-Path $script:D 'utf16.md'), [Text.Encoding]::Unicode.GetBytes('mine'))
+            [IO.File]::WriteAllBytes((Join-Path $script:D 'nulbytes.md'), [byte[]](65, 0, 66))
+            [IO.File]::WriteAllText((Join-Path $script:D 'edited.md'), "my edit`n")
+            $script:Rec = [pscustomobject]@{ kind = 'text'; sha256 = ('E' * 64); source = 'payload' }
+        }
+        It 'an unrecorded <Name> file is a conflict (never repair), with or without -Repair' -TestCases @(@{ Name = 'empty.md' }, @{ Name = 'utf16.md' }, @{ Name = 'nulbytes.md' }) {
+            param($Name)
+            Get-ManagedFileDecision (Join-Path $script:D $Name) ('A' * 64) $null $false | Should -Be 'modified-keep'
+            Get-ManagedFileDecision (Join-Path $script:D $Name) ('A' * 64) $null $true | Should -Be 'modified-replace'
+        }
+        It 'a recorded damaged <Name> file is repaired' -TestCases @(@{ Name = 'empty.md' }, @{ Name = 'utf16.md' }, @{ Name = 'nulbytes.md' }) {
+            param($Name)
+            Get-ManagedFileDecision (Join-Path $script:D $Name) ('A' * 64) $script:Rec $false | Should -Be 'repair'
+        }
+        It 'a recorded file you edited stays a conflict that needs consent' {
+            Get-ManagedFileDecision (Join-Path $script:D 'edited.md') ('A' * 64) $script:Rec $false | Should -Be 'modified-keep'
+        }
+    }
+}
+
+Describe 'Reparse points: only positively identified cloud-sync placeholders are accepted' {
+    BeforeAll {
+        . (Get-InstallerFunctionLoader 'Get-ReparseKind')
+        $script:R = Join-Path $script:Base 'reparse'
+        New-Item -ItemType Directory -Path (Join-Path $script:R 'target') -Force | Out-Null
+        [IO.File]::WriteAllText((Join-Path $script:R 'plain.txt'), 'x')
+        New-Item -ItemType Junction -Path (Join-Path $script:R 'junction') -Target (Join-Path $script:R 'target') | Out-Null
+    }
+    AfterAll { if (Test-Path -LiteralPath (Join-Path $script:R 'junction')) { [IO.Directory]::Delete((Join-Path $script:R 'junction')) } }
+
+    It 'tag <Tag> is a cloud placeholder: <Expected>' -TestCases @(
+        @{ Tag = 0x9000001AL; Expected = $true }, @{ Tag = 0x9000601AL; Expected = $true }, @{ Tag = 0x9000F01AL; Expected = $true }
+        @{ Tag = 0xA0000003L; Expected = $false }, @{ Tag = 0xA000000CL; Expected = $false }, @{ Tag = 0x80000013L; Expected = $false }
+        @{ Tag = 0x80000021L; Expected = $false }, @{ Tag = 0x9000001BL; Expected = $false }, @{ Tag = 0L; Expected = $false }
+    ) {
+        param($Tag, $Expected)
+        Test-CloudPlaceholderTag $Tag | Should -Be $Expected
+    }
+    It 'a plain file is no reparse point; a junction is a junction (tag IO_REPARSE_TAG_MOUNT_POINT read from the entry)' {
+        Get-ReparseKind (Join-Path $script:R 'plain.txt') | Should -BeNullOrEmpty
+        Get-ReparseTag (Join-Path $script:R 'plain.txt') | Should -Be 0
+        Get-ReparseKind (Join-Path $script:R 'junction') | Should -Be 'junction'
+        Get-ReparseTag (Join-Path $script:R 'junction') | Should -Be 0xA0000003L
+    }
+    It 'a reparse point whose tag is not a cloud tag is refused, never taken for a placeholder' {
+        # The junction stands in for "a reparse point"; its link facts are removed so only the tag decides.
+        Mock Get-Item { [pscustomobject]@{ LinkType = $null; Target = @() } }
+        Mock Get-ReparseTag { 0x80000013L }
+        Get-ReparseKind (Join-Path $script:R 'junction') | Should -Be 'reparse point'
+        Mock Get-ReparseTag { $null }
+        Get-ReparseKind (Join-Path $script:R 'junction') | Should -Be 'reparse point' -Because 'an unreadable tag is not evidence of a placeholder'
+        Mock Get-ReparseTag { 0x9000601AL }
+        Get-ReparseKind (Join-Path $script:R 'junction') | Should -Be 'placeholder'
+    }
+    It 'an existing OneDrive file on this machine is classified as a placeholder (read-only metadata check; skipped without OneDrive)' {
+        $roots = @(Get-ChildItem env: | Where-Object { $_.Name -like 'OneDrive*' } | ForEach-Object Value | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -Unique)
+        $item = $null
+        foreach ($root in $roots) { $item = Get-ChildItem -LiteralPath $root -Force -ErrorAction SilentlyContinue | Where-Object { $_.Attributes -band [IO.FileAttributes]::ReparsePoint -and -not $_.LinkType } | Select-Object -First 1; if ($item) { break } }
+        if (-not $item) { Set-ItResult -Skipped -Because 'no OneDrive folder with cloud files on this machine'; return }
+        Get-ReparseKind $item.FullName | Should -Be 'placeholder'
     }
 }
 

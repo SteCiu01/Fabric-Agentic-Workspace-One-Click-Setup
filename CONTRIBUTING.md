@@ -62,9 +62,9 @@ Small tweaks are as welcome as new agent workflows or specialist agents.
 The agent organization (`.github/agent-org/`, the house skills in
 `.github/skills/`, `.github/agent-docs/`, `AGENTS.md`,
 `.github/copilot-instructions.md`, the organization's `.gitignore` and
-`.gitattributes`) is authored and qualified in its own organization source
-repository. The installer embeds one qualified commit of it as the generated
-`#region ORG PAYLOAD` of `Setup-FabricAgenticWorkspace.ps1`; the installer
+`.gitattributes`) is authored in its own organization source repository. The
+installer embeds one commit of it as the generated `#region ORG PAYLOAD` of
+`Setup-FabricAgenticWorkspace.ps1`; the installer
 logic follows `#endregion ORG PAYLOAD`. The 54 agents are not embedded: setup
 generates them on each machine from the payload.
 
@@ -78,13 +78,23 @@ generates them on each machine from the payload.
   Optional: `-CapabilityRegister <file>` and the `-Expect...` identities the
   commit must reproduce (`-ExpectFingerprintV3`, `-ExpectSkillsetV3`,
   `-ExpectConfiguration`, `-ExpectContract`, `-ExpectAgents`,
-  `-ExpectCapabilities`); a mismatch stops the sync. The latest qualification
-  in the register decides; when it names another tree than the commit, the
-  sync stops unless you pass `-CapabilityGapNote "<reason>"`, which records the
-  gap in `tools/payload-manifest.json`. The tool reads committed
+  `-ExpectCapabilities`); a mismatch stops the sync. For each capability, the
+  latest record in the register names the tree it was recorded on: `b3a`, then
+  `b7ac` and `b7ar`, then the `d5r` reconciliation (reconciled on
+  `reconciliationD5R.candidateState.inventory.fingerprint`). When that tree is
+  not the commit, or a `d5r` record is on the commit's tree but its category
+  is not `Implemented`, `Deterministically tested` or `Demonstrated live` or
+  it has an open gate, the sync stops unless you pass
+  `-CapabilityGapNote "<reason>"`, which records the gap in
+  `tools/payload-manifest.json`. The payload manifest also records the
+  register (`capabilityRegister`: SHA-256, reconciliation, `reconciledOn`,
+  category counts, open items) and, per capability, its record, category and
+  open gates as they stand; the sync never upgrades a category. The tool's
+  header describes `-CapabilityRegister` in full. The tool reads committed
   blobs only, never a working tree. The transfer manifest (format
   `faw-transfer-manifest/1`, or `fabric-draft2-` to
-  `fabric-draft5-transfer-manifest/1`) must name that commit and record no
+  `fabric-draft5-transfer-manifest/1`) must name that commit; a draft manifest
+  must also be equivalent to the accepted organization and record no
   reconciliation issue. Every file must be in it (its pinned tree, when
   recorded, must match the commit), inside the
   allowlist and clean in the hygiene scan; the few exceptions are named in the

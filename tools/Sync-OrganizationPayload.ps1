@@ -16,12 +16,20 @@
 
     -Source           path of the organization source repository (maintainer machine only; never recorded)
     -Commit           the qualified commit to embed (must equal the transfer manifest's source commit)
-    -TransferManifest the transfer manifest produced for that commit (JSON, faw-transfer-manifest/1)
+    -TransferManifest the transfer manifest produced for that commit (JSON). Accepted schemas: faw-transfer-manifest/1
+                      (source.commit, files[]) and fabric-draft2-transfer-manifest/1, fabric-draft3-transfer-manifest/1,
+                      fabric-draft4-transfer-manifest/1, fabric-draft5-transfer-manifest/1 (pinnedCommit, manifest[],
+                      counts.byClass; also pinnedTree, equivalentToAccepted, reconciliationIssues, personalExcluded).
+                      Any other schema stops the sync (exit 2).
     -Expect*          identities the commit must reproduce; a mismatch stops the sync
     -CapabilityRegister the qualified capability register (read-only reference): its capability ids and names are
-                      recorded and must number -ExpectCapabilities and be qualified at -Commit (latest record wins)
-    -CapabilityGapNote when the latest capability qualification names another tree than -Commit, record that gap with
-                      this explanation in the payload manifest instead of refusing (the gap stays visible)
+                      recorded and must number -ExpectCapabilities and be qualified at -Commit. The latest qualification
+                      record wins: b3a, then b7ac and b7ar (per-capability worktreeFingerprint), then d5r (per-capability
+                      category and open gates, reconciled on reconciliationD5R.candidateState.inventory.fingerprint).
+                      Each capability's current category and open gates are recorded as they stand; none is upgraded.
+    -CapabilityGapNote when a capability is not qualified at -Commit (its latest record names another tree, or its d5r
+                      category is not Implemented, Deterministically tested or Demonstrated live, or it has an open gate),
+                      record that gap with this explanation in the payload manifest instead of refusing (the gap stays visible)
     -VerifyGeneration regenerate the agents from the payload in a sandbox with the source's environment record and
                       compare them byte for byte with the agents committed at -Commit (organization equivalence)
     -PrivateTerm      extra words that must not reach a distributed file (for example the names of private engineering
@@ -209,25 +217,38 @@ foreach ($path in $sortedPaths) {
 $orgDoc = $Utf8.GetString((Invoke-GitBytes @('cat-file', 'blob', "${full}:.github/agent-org/organization.json"))) | ConvertFrom-Json
 $agentCount = @($orgDoc.agents).Count
 if ($agentCount -ne $ExpectAgents) { $problems.Add("organization.json defines $agentCount agents, expected $ExpectAgents") }
-$capabilities = @(); $capabilityGap = $null
+$capabilities = @(); $capabilityGap = $null; $capabilityRecord = $null
 if ($CapabilityRegister) {
     $reg = [IO.File]::ReadAllText([IO.Path]::GetFullPath($CapabilityRegister)) | ConvertFrom-Json
     # A capability is qualified at -Commit when its latest qualification names the commit, or names a working tree
     # whose fingerprint v3 equals this commit's (the accepted tree was committed byte for byte).
-    # The latest qualification record wins (b7ar, then b7ac, then b3a).
+    # The latest qualification record wins: b3a, then b7ac and b7ar, then d5r.
+    # The final reconciliation (d5r) records one category and its open gates per capability, against the candidate
+    # inventory named in reconciliationD5R; that fingerprint, not the commit, is where it was reconciled.
+    $d5rFp = ''
+    if ($reg.PSObject.Properties['reconciliationD5R']) { $d5rFp = [string]$reg.reconciliationD5R.candidateState.inventory.fingerprint }
     $capabilities = @($reg.capabilities | ForEach-Object {
-        $at = [string]$_.b3a.checkpoint
+        $at = [string]$_.b3a.checkpoint; $rec = 'b3a'
         foreach ($q in @('b7ac', 'b7ar')) {
-            if ($_.PSObject.Properties[$q] -and ([string]$_.$q.worktreeFingerprint) -match '^([0-9a-f]{16})\b') { $at = if ($Matches[1] -eq $fpV3) { $full } else { "worktree $($Matches[1])" } }
+            if ($_.PSObject.Properties[$q] -and ([string]$_.$q.worktreeFingerprint) -match '^([0-9a-f]{16})\b') { $at = if ($Matches[1] -eq $fpV3) { $full } else { "worktree $($Matches[1])" }; $rec = $q }
         }
-        [ordered]@{ id = [string]$_.id; name = [string]$_.name; qualifiedAt = $at } })
+        $category = $null; $gates = @()
+        if ($_.PSObject.Properties['d5r'] -and $d5rFp -match '^[0-9a-f]{16}$') {
+            # A matching reconciliation fingerprint alone is not qualification: a capability counts as qualified at the
+            # commit only when its category is a complete one and it has no open gate; otherwise the gap stays visible.
+            $complete = ([string]$_.d5r.category) -in @('Implemented', 'Deterministically tested', 'Demonstrated live') -and -not @($_.d5r.openGates | Where-Object { $_ }).Count
+            $at = if ($d5rFp -ne $fpV3) { "worktree $d5rFp" } elseif ($complete) { $full } else { "$full (category $([string]$_.d5r.category), $(@($_.d5r.openGates | Where-Object { $_ }).Count) open gate(s))" }; $rec = 'd5r'
+            $category = [string]$_.d5r.category; $gates = @($_.d5r.openGates | ForEach-Object { [string]$_ })
+        }
+        [ordered]@{ id = [string]$_.id; name = [string]$_.name; qualifiedAt = $at; record = $rec; category = $category; openGates = $gates } })
     $notHere = @($capabilities | Where-Object { $_.qualifiedAt -ne $full })
     if ($notHere.Count) {
         $gapAt = @($notHere | ForEach-Object { $_.qualifiedAt } | Sort-Object -Unique) -join ', '
         if ($CapabilityGapNote) { $capabilityGap = [ordered]@{ capabilities = $notHere.Count; recordedAt = $gapAt; note = $CapabilityGapNote } }
         else { $problems.Add("$($notHere.Count) capabilities are recorded as qualified at $gapAt, not at $full (pass -CapabilityGapNote to record the gap explicitly)") }
     }
-    $capabilities = @($capabilities | ForEach-Object { [ordered]@{ id = $_.id; name = $_.name } })
+    $capabilityRecord = [ordered]@{ sha256 = (Get-Sha256Hex ([IO.File]::ReadAllBytes([IO.Path]::GetFullPath($CapabilityRegister)))); reconciliation = $(if ($d5rFp) { 'reconciliationD5R' } else { 'b7ar' }); reconciledOn = $(if ($d5rFp) { "worktree $d5rFp" } else { $null }); categoryCounts = $(if ($reg.PSObject.Properties['reconciliationD5R']) { $reg.reconciliationD5R.categoryCounts } else { $null }); openItems = $(if ($reg.PSObject.Properties['reconciliationD5R']) { @($reg.reconciliationD5R.openItems.items) } else { @() }) }
+    $capabilities = @($capabilities | ForEach-Object { [ordered]@{ id = $_.id; name = $_.name; record = $_.record; category = $_.category; openGates = @($_.openGates) } })
 }
 $capCount = $capabilities.Count
 if ($CapabilityRegister -and $capCount -ne $ExpectCapabilities) { $problems.Add("$capCount capabilities in the register, expected $ExpectCapabilities") }
@@ -299,6 +320,7 @@ $manifest['schema'] = 'faw-payload-manifest/1'
 $manifest['note'] = 'Attributable record of the organization payload embedded in the installer. Maintainer evidence: the installer does not read this file.'
 $manifest['source'] = [ordered]@{ repository = 'organization source repository'; commit = $full; branch = [string]$tm.source.branch; transferManifestSha256 = $tmSha }
 $manifest['identity'] = [ordered]@{ configuration = $sourceConfiguration; contract = $sourceContract; fingerprintV3 = $fpV3; fingerprintV3Files = $v3.Count; skillsetV3 = $fpSkill; skillsetV3Files = $skill.Count; agents = $agentCount; capabilities = $capCount }
+if ($capabilityRecord) { $manifest['capabilityRegister'] = $capabilityRecord }
 $manifest['capabilities'] = $capabilities
 if ($capabilityGap) { $manifest['capabilityQualificationGap'] = $capabilityGap }
 $manifest['policy'] = 'committed blobs only; explicit allowlist; blob id, raw and LF SHA-256 verified against the transfer manifest; hygiene scan; text only, LF, UTF-8 without BOM'

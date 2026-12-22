@@ -26223,6 +26223,42 @@ function ConvertTo-RelPath([string]$Root, [string]$Full) { return $Full.Substrin
 # one. Cloud-file placeholders (synced folders) do not redirect and are accepted. The workspace root itself and its
 # parents are the user's choice and are not checked. This is not an operating-system sandbox: a component replaced
 # between the check and the write (a race with another process) is not detected.
+# The reparse tag of a file or folder (WIN32_FIND_DATA.dwReserved0, documented to hold the tag when the reparse-point
+# attribute is set; read from the directory entry, so a cloud file is never downloaded). $null when it cannot be read.
+function Get-ReparseTag([string]$Path) {
+    if (-not ('FawReparseTag' -as [type])) {
+        try {
+            Add-Type -ErrorAction Stop -TypeDefinition @'
+using System; using System.Runtime.InteropServices;
+public static class FawReparseTag {
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct FindData { public uint Attributes, CreatedLow, CreatedHigh, AccessedLow, AccessedHigh, WrittenLow, WrittenHigh, SizeHigh, SizeLow, Reserved0, Reserved1;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string Name; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 14)] public string ShortName; }
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr FindFirstFileW(string path, out FindData data);
+    [DllImport("kernel32.dll")] static extern bool FindClose(IntPtr handle);
+    public static long Get(string path) {
+        FindData d; IntPtr h = FindFirstFileW(path, out d);
+        if (h == new IntPtr(-1)) return -1;
+        FindClose(h);
+        return (d.Attributes & 0x400) == 0 ? 0 : (long)d.Reserved0;
+    }
+}
+'@
+        } catch { return $null }
+    }
+    $full = [IO.Path]::GetFullPath($Path).TrimEnd('\')
+    $long = if ($full.StartsWith('\\?\')) { $full } elseif ($full.StartsWith('\\')) { '\\?\UNC\' + $full.Substring(2) } else { '\\?\' + $full }
+    $tag = [FawReparseTag]::Get($long)
+    if ($tag -lt 0) { return $null }
+    return [long]$tag
+}
+# Cloud-sync placeholders (OneDrive Files On-Demand and other Cloud Files API providers) carry IO_REPARSE_TAG_CLOUD or
+# one of its fifteen variants IO_REPARSE_TAG_CLOUD_1..F (0x9000001A, 0x9000101A .. 0x9000F01A). Nothing else is one.
+function Test-CloudPlaceholderTag($Tag) { return ($null -ne $Tag -and (([long]$Tag -band 0xFFFF0FFFL) -eq 0x9000001AL)) }
+
+# Junctions, symbolic links and other redirections are refused; a positively identified cloud-sync placeholder is a
+# plain file or folder for this purpose. Any other reparse point (unknown tag, or a tag that cannot be read) is
+# 'reparse point': not followed, refused like a link.
 function Get-ReparseKind([string]$Path) {
     try { $attr = [System.IO.File]::GetAttributes($Path) } catch { return 'absent' }
     if (-not ($attr -band [System.IO.FileAttributes]::ReparsePoint)) { return $null }
@@ -26230,7 +26266,8 @@ function Get-ReparseKind([string]$Path) {
     $lt = [string]$it.LinkType
     if ($lt -in @('Junction', 'SymbolicLink')) { return $lt.ToLowerInvariant() }
     if (@($it.Target | Where-Object { $_ }).Count) { return 'link' }
-    return 'placeholder'
+    if (Test-CloudPlaceholderTag (Get-ReparseTag $Path)) { return 'placeholder' }
+    return 'reparse point'
 }
 
 # $null when every existing component of $Path below $Base is a plain folder or file; otherwise the reason.
@@ -26322,21 +26359,26 @@ function Test-CorruptText([byte[]]$Bytes) {
     try { [void](New-Object System.Text.UTF8Encoding($false, $true)).GetString($Bytes); return $false } catch { return $true }
 }
 
-# The decision for one managed file. Pure: it only reads the file.
+# The decision for one managed file. Pure: it only reads the file. Ownership comes first: only a file an earlier
+# installation recorded (positive evidence that setup wrote it) is ever repaired or updated without a decision of yours.
 #   write      file absent                                   -> write the qualified content
 #   unchanged  file already holds the qualified content       -> nothing to do
 #   update     recorded by an earlier run and unmodified      -> replace (backed up)
-#   repair     damaged (empty, NUL bytes, invalid UTF-8)      -> replace (backed up)
-#   modified   changed since an earlier run recorded it       -> a conflict: replaced (your copy kept as .user) only with
-#                                                                your consent or -Repair; otherwise kept and reported
-#   unrecorded present at a managed path, never recorded      -> a conflict, handled exactly like 'modified'
-# An upgrade alone never authorizes replacing your changes, and a backup or .user copy is not consent.
+#   repair     recorded by an earlier run and now damaged     -> replace (backed up)
+#              (empty, NUL bytes, invalid UTF-8)
+#   modified   changed since an earlier run recorded it       -> a conflict: replaced only with your consent or -Repair,
+#                                                                after your copy is saved in the run's verified backup
+#                                                                set; otherwise kept and reported
+#   unrecorded present at a managed path, never recorded      -> a conflict, handled exactly like 'modified', also when
+#                                                                the file looks damaged (damage is not evidence that
+#                                                                setup wrote it)
+# An upgrade alone never authorizes replacing your changes, and a backup is not consent.
 function Get-ManagedFileDecision([string]$Path, [string]$NewSha256, $PreviousRecord, [bool]$AllowReplaceModified) {
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return 'write' }
     $bytes = [System.IO.File]::ReadAllBytes($Path)
     $cur = Get-ContentIntegrity $bytes
     if ($cur.sha256 -eq $NewSha256) { return 'unchanged' }
-    if (Test-CorruptText $bytes) { return 'repair' }
+    if ($PreviousRecord -and (Test-CorruptText $bytes)) { return 'repair' }
     if ($PreviousRecord) {
         $same = if ($PreviousRecord.kind -eq 'raw') { $cur.rawSha256 -eq $PreviousRecord.sha256 } else { $cur.sha256 -eq $PreviousRecord.sha256 }
         if ($same) { return 'update' }
@@ -27247,7 +27289,7 @@ function Get-InstallerHealth([string]$Root, [switch]$Full, $Known) {
     $orgDoc = (Get-OrgPayloadText '.github/agent-org/organization.json') | ConvertFrom-Json
     $expectedGenerated = @(@($orgDoc.agents | ForEach-Object { ".github/agents/$($_.file)" }) + @('.github/agent-org/generated/provenance.json'))
     $expectedPayload = @($orgPayload.Keys | Where-Object { [string]$orgPayload[$_].class -eq 'TRANSFER' })
-    $integ = [ordered]@{ manifestSchema = $m.schema; productVersion = $m.productVersion; payloadCommit = $null; identity = 'UNKNOWN'; recorded = $m.files.Count; expected = ($expectedPayload.Count + $expectedGenerated.Count); notRecorded = @(); drift = @(); missing = @(); added = @(); userModifiedKept = @(); lifecycle = 'none'; scriptsTrusted = $false; scriptsDetail = ''; generationDrift = 'not checked'; validator = 'not checked'; configuration = $null; contract = $null; agents = 0 }
+    $integ = [ordered]@{ manifestSchema = $m.schema; productVersion = $m.productVersion; payloadCommit = $null; identity = 'UNKNOWN'; recorded = $m.files.Count; expected = ($expectedPayload.Count + $expectedGenerated.Count); notRecorded = @(); drift = @(); missing = @(); added = @(); verified = @(); unverified = @(); unreadable = @(); userModifiedKept = @(); lifecycle = 'none'; scriptsTrusted = $false; scriptsDetail = ''; generationDrift = 'not checked'; validator = 'not checked'; configuration = $null; contract = $null; agents = 0 }
     if ($m.schema -eq 2) {
         $integ.payloadCommit = [string]$m.record.source.payloadCommit
         $h.identity = $m.record.source
@@ -27257,23 +27299,29 @@ function Get-InstallerHealth([string]$Root, [switch]$Full, $Known) {
             foreach ($p in $expectedPayload) {
                 if (-not $m.files.ContainsKey($p)) { $integ.notRecorded += $p }
                 $i = Get-FileIntegrity (Join-Path $Root ($p -replace '/', '\'))
-                if (-not $i) { $integ.missing += $p } elseif ($i.sha256 -ne [string]$orgPayload[$p].sha256) { $integ.drift += $p }
+                if (-not $i) { $integ.missing += $p } elseif ($i.sha256 -ne [string]$orgPayload[$p].sha256) { $integ.drift += $p } else { $integ.verified += $p }
             }
+            # Generated files are verified against what the installation recorded writing; a present file that no
+            # installation recorded cannot be verified (it is neither counted unchanged nor modified).
             foreach ($p in $expectedGenerated) {
                 $fp = Join-Path $Root ($p -replace '/', '\')
-                if (-not $m.files.ContainsKey($p)) { $integ.notRecorded += $p; if (-not (Test-Path -LiteralPath $fp -PathType Leaf)) { $integ.missing += $p }; continue }
-                if (-not (Test-Path -LiteralPath $fp -PathType Leaf)) { $integ.missing += $p } elseif (-not (Test-RecordedIntegrity $m.files[$p] $fp)) { $integ.drift += $p }
+                if (-not $m.files.ContainsKey($p)) { $integ.notRecorded += $p; if (-not (Test-Path -LiteralPath $fp -PathType Leaf)) { $integ.missing += $p } else { $integ.unverified += $p }; continue }
+                if (-not (Test-Path -LiteralPath $fp -PathType Leaf)) { $integ.missing += $p } elseif (-not (Test-RecordedIntegrity $m.files[$p] $fp)) { $integ.drift += $p } else { $integ.verified += $p }
             }
             # Files inside official house-skill folders that this release does not ship (hidden/system files excluded, as
             # in the organization's own record): added content, never release content.
             $releaseSkill = @{}; foreach ($p in $expectedPayload) { if ($p -like '.github/skills/*') { $releaseSkill[$p.ToLowerInvariant()] = $true } }
+            # An enumeration error is recorded as unreadable content, never taken as absent.
             try {
                 foreach ($sn in @(Get-FawOfficialSkillNames $orgDoc)) {
                     $sd = Join-Path $Root ".github\skills\$sn"
                     if (-not (Test-Path -LiteralPath $sd -PathType Container)) { continue }
-                    foreach ($sf in @(Get-ChildItem -LiteralPath $sd -Recurse -File -ErrorAction SilentlyContinue)) { $rel = ".github/skills/$sn/" + ($sf.FullName.Substring($sd.Length + 1) -replace '\\', '/'); if (-not $releaseSkill.ContainsKey($rel.ToLowerInvariant())) { $integ.added += $rel } }
+                    $enumErr = $null
+                    $found = @(Get-ChildItem -LiteralPath $sd -Recurse -File -ErrorAction SilentlyContinue -ErrorVariable enumErr)
+                    foreach ($ee in @($enumErr | Where-Object { $_ })) { $integ.unreadable += ".github/skills/$sn/ ($(if ($ee.TargetObject) { "$($ee.TargetObject): " })$($ee.Exception.Message))" }
+                    foreach ($sf in $found) { $rel = ".github/skills/$sn/" + ($sf.FullName.Substring($sd.Length + 1) -replace '\\', '/'); if (-not $releaseSkill.ContainsKey($rel.ToLowerInvariant())) { $integ.added += $rel } }
                 }
-            } catch { $integ.added += "(official skill folders could not be enumerated: $($_.Exception.Message))" }
+            } catch { $integ.unreadable += "official house-skill folders ($($_.Exception.Message))" }
         } else {
             $integ.identity = 'OTHER RELEASE'
             foreach ($p in $m.files.Keys) {
@@ -27310,9 +27358,10 @@ function Get-InstallerHealth([string]$Root, [switch]$Full, $Known) {
     } catch { $integ.ownershipProblems = @("ownership could not be determined ($($_.Exception.Message))") }
     if ($Known) { $integ.generationDrift = $Known.generationDrift; $integ.validator = $Known.validator }
     elseif ($integ.scriptsTrusted) {
-        $o = & powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File (Join-Path $Root '.github\agent-org\tools\Build-AgentOrganization.ps1') -WorkspaceRoot $Root -Check 2>&1 | Out-String
+        # A child that writes to standard error (for example a folder it cannot read) is a result, never a crash of Health.
+        $o = & { $ErrorActionPreference = 'Continue'; & powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File (Join-Path $Root '.github\agent-org\tools\Build-AgentOrganization.ps1') -WorkspaceRoot $Root -Check 2>&1 | Out-String }
         $integ.generationDrift = if ($LASTEXITCODE -eq 0) { 0 } else { "DRIFT (exit $LASTEXITCODE)" }
-        $o = & powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File (Join-Path $Root '.github\agent-org\tools\Test-AgentOrganization.ps1') -WorkspaceRoot $Root 2>&1 | Out-String
+        $o = & { $ErrorActionPreference = 'Continue'; & powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File (Join-Path $Root '.github\agent-org\tools\Test-AgentOrganization.ps1') -WorkspaceRoot $Root 2>&1 | Out-String }
         $code = $LASTEXITCODE
         $sum = [regex]::Match($o, 'VALIDATION fail=(\d+) warn=(\d+)')
         $integ.validator = if ($sum.Success) { "$($sum.Groups[1].Value) FAIL / $($sum.Groups[2].Value) WARN" } else { "no result (exit $code)" }
@@ -27326,6 +27375,7 @@ function Get-InstallerHealth([string]$Root, [switch]$Full, $Known) {
         if ($integ.notRecorded.Count) { $integrityProblems.Add("the installed manifest omits $($integ.notRecorded.Count) expected file(s)") }
         if ($integ.missing.Count) { $integrityProblems.Add("$($integ.missing.Count) managed file(s) missing") }
         if ($integ.drift.Count) { $integrityProblems.Add("$($integ.drift.Count) managed file(s) modified") }
+        if ($integ.unreadable.Count) { $integrityProblems.Add("$($integ.unreadable.Count) official house-skill location(s) could not be read completely: $(@($integ.unreadable | Select-Object -First 2) -join '; ')") }
         if ($integ.added.Count) { $integrityProblems.Add("$($integ.added.Count) file(s) added inside official house-skill folders (not in this release: move them into a personal skill folder; setup never deletes or adopts them)") }
         if ($integ.generationDrift -ne 0) { $integrityProblems.Add("generation $($integ.generationDrift)") }
         if ($integ.validator -notmatch '^0 FAIL') { $integrityProblems.Add("organization validator $($integ.validator)") }
@@ -27417,7 +27467,7 @@ function Get-InstallerHealth([string]$Root, [switch]$Full, $Known) {
             if ($n -like 'MCP integration*' -and $mcpMissing.Count) { $h.suites[$n] = [pscustomobject]@{ ok = $true; prerequisiteMissing = $true; text = "MISSING PREREQUISITE, not run ($($mcpMissing -join '; '))"; counts = @{ 'MISSING PREREQUISITE' = 1 }; total = 0; failed = 0 }; $warnings.Add("MCP integration suite not run: missing $($mcpMissing -join ', ')"); continue }
             $a = @($suites[$n][1]); $rf = $null
             if ($suites[$n][2]) { $rf = Join-Path ([IO.Path]::GetTempPath()) ('faw-health-' + [guid]::NewGuid().ToString('N') + '.json'); $a += @('-ResultFile', $rf) }
-            $o = & powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File $s @a 2>&1 | Out-String
+            $o = & { $ErrorActionPreference = 'Continue'; & powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File $s @a 2>&1 | Out-String }
             $h.suites[$n] = ConvertFrom-SuiteResult $o $rf $LASTEXITCODE
             if ($rf) { Remove-Item -LiteralPath $rf -Force -ErrorAction SilentlyContinue }
         }
@@ -27427,21 +27477,23 @@ function Get-InstallerHealth([string]$Root, [switch]$Full, $Known) {
     # ---- release qualification: against THIS installer's release manifest (the embedded payload: path and hash of every
     #      official file; generated agents must reproduce from those sources), never against the organization's own
     #      provenance record. An organization that reports READY is not thereby a qualified release.
+    # Counts come from explicit verification results only: verified unchanged + modified + missing + unverified = official.
     $relOfficial = $expectedPayload.Count + $expectedGenerated.Count
-    $relBad = @(@($integ.drift) + @($integ.missing) | Sort-Object -Unique).Count
     $relReasons = @()
     if ($integ.identity -ne 'MATCH') { $relState = 'NOT VERIFIED'; $relReasons += $(if ($m.schema -ne 2) { 'no installation record of this installer' } else { "installed from release $(([string]$integ.payloadCommit).Substring(0, [Math]::Min(7, ([string]$integ.payloadCommit).Length))), this installer carries $($orgPayloadSource.commit.Substring(0, 7)): run setup to update" }) }
     else {
         if ($integ.drift.Count) { $relReasons += "$($integ.drift.Count) official file(s) modified" }
         if ($integ.missing.Count) { $relReasons += "$($integ.missing.Count) official file(s) missing" }
         if ($integ.added.Count) { $relReasons += "$($integ.added.Count) file(s) added inside official house skills" }
+        if ($integ.unverified.Count) { $relReasons += "$($integ.unverified.Count) official file(s) present but not verifiable (no installation record)" }
+        if ($integ.unreadable.Count) { $relReasons += "$($integ.unreadable.Count) official house-skill location(s) could not be read completely" }
         if ($integ.notRecorded.Count) { $relReasons += "$($integ.notRecorded.Count) official file(s) not in the installation record" }
         if ($integ.generationDrift -ne 0) { $relReasons += "generated agents do not reproduce from the release sources ($($integ.generationDrift))" }
         if ($integ.lifecycle -in @('running', 'failed', 'unreadable') -or $rbEv) { $relReasons += 'an installation or rollback did not complete' }
         if ($integ.ownershipProblems.Count) { $relReasons += 'ownership conflict' }
         $relState = if ($relReasons.Count) { 'NOT QUALIFIED' } else { 'QUALIFIED' }
     }
-    $h.release = [ordered]@{ state = $relState; manifest = "release manifest embedded in this installer ($($orgPayloadSource.commit.Substring(0, 7)), configuration $($orgPayloadSource.configuration))"; official = $relOfficial; unchanged = $(if ($integ.identity -eq 'MATCH') { [Math]::Max(0, $relOfficial - $relBad) } else { $null }); modified = @($integ.drift); missing = @($integ.missing); added = @($integ.added); keptModifications = @($integ.userModifiedKept); reasons = @($relReasons) }
+    $h.release = [ordered]@{ state = $relState; manifest = "release manifest embedded in this installer ($($orgPayloadSource.commit.Substring(0, 7)), configuration $($orgPayloadSource.configuration))"; official = $relOfficial; unchanged = $(if ($integ.identity -eq 'MATCH') { @($integ.verified).Count } else { $null }); modified = @($integ.drift); missing = @($integ.missing); unverified = @($integ.unverified); added = @($integ.added); unreadable = @($integ.unreadable); notRecorded = @($integ.notRecorded); keptModifications = @($integ.userModifiedKept); mergeManaged = @('.gitignore', '.gitattributes'); countsNote = 'unchanged (verified now), modified, missing and unverified add up to the official files; added files are outside the official count; notRecorded is a diagnostic of the installation record and overlaps the other categories; merge-managed files are merged with your content and are not verified as exact files'; reasons = @($relReasons) }
     $provSkillFiles = 'not recorded'
     try { if ($pv -and $null -ne $pv.officialSkillFiles) { $provSkillFiles = 'per file' } elseif ($pv -and $null -ne $pv.officialSkills) { $provSkillFiles = 'per folder only (written before per-file tracking; the next setup run records every file)' } } catch { }
     $h.organizationRecord = [ordered]@{ configuration = $integ.configuration; contract = $integ.contract; generationDrift = $integ.generationDrift; validator = $integ.validator; houseSkillRecord = $provSkillFiles; meaning = 'the organization''s own provenance record (maintenance state); not release qualification' }
@@ -27479,14 +27531,16 @@ function Show-InstallerHealth($H) {
     Write-Host "  Installed           : configuration $($i.configuration) | $($i.agents) official agents, $($i.houseSkills) house skills | generation drift $($i.generationDrift) | validator $($i.validator)"
     if ($i.personalAgents.Count -or $i.personalSkills.Count) { Write-Host "  Personal content    : $($i.personalAgents.Count) agent(s), $($i.personalSkills.Count) skill(s) - yours, preserved as they are, not counted or governed$(if ($i.personalAgents.Count) { ' | agents: ' + ($i.personalAgents -join ', ') })$(if ($i.personalSkills.Count) { ' | skills: ' + ($i.personalSkills -join ', ') })" -ForegroundColor DarkGray }
     foreach ($p in @($i.ownershipProblems | Select-Object -First 10)) { Write-Host "    ownership: $p" -ForegroundColor Yellow }
-    Write-Host "  Managed files       : schema $($i.manifestSchema), $($i.recorded) recorded, $($i.expected) expected | not recorded $($i.notRecorded.Count) | modified $($i.drift.Count) | missing $($i.missing.Count)"
+    Write-Host "  Managed files       : schema $($i.manifestSchema), $($i.recorded) recorded, $($i.expected) expected | not recorded $($i.notRecorded.Count) | modified $($i.drift.Count) | missing $($i.missing.Count) | unverified $(@($i.unverified).Count)"
     foreach ($p in @($i.drift | Select-Object -First 10)) { Write-Host "    modified: $p" -ForegroundColor Yellow }
     foreach ($p in @($i.missing | Select-Object -First 10)) { Write-Host "    missing : $p" -ForegroundColor Yellow }
     foreach ($p in @($i.notRecorded | Select-Object -First 5)) { Write-Host "    not in the manifest: $p" -ForegroundColor Yellow }
     foreach ($p in @($i.added | Select-Object -First 10)) { Write-Host "    added   : $p (yours, inside an official house skill)" -ForegroundColor Yellow }
+    foreach ($p in @($i.unverified | Select-Object -First 10)) { Write-Host "    unverified: $p (present, but no installation recorded it)" -ForegroundColor Yellow }
+    foreach ($p in @($i.unreadable | Select-Object -First 5)) { Write-Host "    unreadable: $p" -ForegroundColor Yellow }
     $rq = $H.release
     if ($rq) {
-        Write-Host "  Release qualification: $($rq.state) against the $($rq.manifest)$(if ($null -ne $rq.unchanged) { " | official files $($rq.official): unchanged $($rq.unchanged), modified $(@($rq.modified).Count), missing $(@($rq.missing).Count), added $(@($rq.added).Count)" })" -ForegroundColor $(if ($rq.state -eq 'QUALIFIED') { 'Green' } else { 'Yellow' })
+        Write-Host "  Release qualification: $($rq.state) against the $($rq.manifest)$(if ($null -ne $rq.unchanged) { " | official files $($rq.official): unchanged $($rq.unchanged), modified $(@($rq.modified).Count), missing $(@($rq.missing).Count), unverified $(@($rq.unverified).Count) | added $(@($rq.added).Count)$(if (@($rq.unreadable).Count) { " | unreadable $(@($rq.unreadable).Count)" })" })" -ForegroundColor $(if ($rq.state -eq 'QUALIFIED') { 'Green' } else { 'Yellow' })
         foreach ($r in @($rq.reasons)) { Write-Host "    not qualified: $r" -ForegroundColor Yellow }
     }
     if ($H.organizationRecord) { Write-Host "  Organization record : generation drift $($H.organizationRecord.generationDrift) | validator $($H.organizationRecord.validator) | house skills recorded $($H.organizationRecord.houseSkillRecord) (provenance; not release qualification)" -ForegroundColor DarkGray }
@@ -29592,8 +29646,9 @@ function Restore-SetupIndex([string]$Root, [string[]]$Paths, [bool]$HasHead) {
 # The automatic setup commit. It holds only what THIS run created, updated or retired among the files setup declares,
 # never the whole managed inventory: personal agents and skills, files you kept changed, business files, backups and
 # machine-local records are never in it. A merge-managed file (.gitignore, .gitattributes) is included only when it was
-# absent before the run, the repository is new, or its previous content equals the committed version (otherwise your
-# uncommitted edits in it cannot be told apart from setup's: it is left out and named). A path you had already staged
+# absent before the run, or its previous content equals the committed version. Otherwise (your uncommitted edits, or a
+# file of yours that existed before setup created the repository) your content cannot be told apart from setup's: it is
+# left out and named, in a new repository exactly as in an existing one. A path you had already staged
 # skips the commit and leaves your index exactly as it was. Every Git command's real exit code decides the outcome:
 #   committed | no changes | skipped | staging failed | commit failed (the index of the setup paths is then restored).
 function Invoke-SetupCommit {
@@ -29609,7 +29664,7 @@ function Invoke-SetupCommit {
     $mergeKept = @()
     foreach ($p in @($candidates | Where-Object { $MergeManaged -contains $_ })) {
         $e = $entryByPath[$p.ToLowerInvariant()]
-        if (-not $e -or -not $e.existed -or $CreatedRepository) { continue }
+        if (-not $e -or -not $e.existed) { continue }
         $same = $false
         if ($hasHead -and $BackupFilesDir) {
             $inHead = Invoke-GitStep $Root @('rev-parse', '--verify', '-q', "HEAD:$p")
@@ -30293,9 +30348,17 @@ foreach ($sn in @(Get-FawOfficialSkillNames $orgDocPayload)) {
     if ($skillCollisionFolders.ContainsKey($sn)) { continue }
     $sdir = Join-Path $skillsDirFull $sn
     if (-not (Test-Path -LiteralPath $sdir -PathType Container)) { continue }
-    $links = @(Get-ChildItem -LiteralPath $sdir -Recurse -Force -Attributes ReparsePoint -ErrorAction SilentlyContinue | Where-Object { (Get-ReparseKind $_.FullName) -notin @($null, 'placeholder', 'absent') })
-    if ($links.Count) { foreach ($lk in $links) { $ownershipConflicts += ".github/skills/$sn/$(($lk.FullName.Substring($sdir.Length + 1)) -replace '\\', '/') - UNSUPPORTED: a link or junction inside an official house skill (not followed; move or remove it)" }; continue }
-    foreach ($sf in @(Get-ChildItem -LiteralPath $sdir -Recurse -File -ErrorAction SilentlyContinue)) {
+    # Every enumeration error is kept: content that cannot be read is never taken as absent.
+    $linkErr = $null; $fileErr = $null
+    $links = @(Get-ChildItem -LiteralPath $sdir -Recurse -Force -Attributes ReparsePoint -ErrorAction SilentlyContinue -ErrorVariable linkErr | Where-Object { (Get-ReparseKind $_.FullName) -notin @($null, 'placeholder', 'absent') })
+    if ($links.Count) { foreach ($lk in $links) { $ownershipConflicts += ".github/skills/$sn/$(($lk.FullName.Substring($sdir.Length + 1)) -replace '\\', '/') - UNSUPPORTED: a link, junction or other redirection inside an official house skill (not followed; move or remove it)" }; continue }
+    $skillFiles = @(Get-ChildItem -LiteralPath $sdir -Recurse -File -ErrorAction SilentlyContinue -ErrorVariable fileErr)
+    $enumErrors = @(@($linkErr) + @($fileErr) | Where-Object { $_ })
+    if ($enumErrors.Count) {
+        foreach ($ee in @($enumErrors | Select-Object -First 5)) { $ownershipConflicts += ".github/skills/$sn/ - UNREADABLE: the folder could not be read completely ($(if ($ee.TargetObject) { "$($ee.TargetObject): " })$($ee.Exception.Message)); setup does not treat content it cannot read as absent" }
+        continue
+    }
+    foreach ($sf in $skillFiles) {
         $rel = ".github/skills/$sn/" + ($sf.FullName.Substring($sdir.Length + 1) -replace '\\', '/')
         if ($releaseSkillPaths.ContainsKey($rel.ToLowerInvariant())) { continue }
         $prevSkill = $previousManifest.files[$rel]
@@ -30321,7 +30384,10 @@ foreach ($rel in $generatedRel) {
         $textNow = $script:Utf8NoBom.GetString($bytesNow)
         if (-not $textNow.Contains($FawGeneratedHeader) -and $priorProvAgentFiles -notcontains [IO.Path]::GetFileName($rel)) { $ownershipConflicts += "$rel - COLLISION: a file of yours (no GENERATED header, no installation or provenance record) at an official agent path"; continue }
     }
-    if (Test-CorruptText $bytesNow) { continue }
+    # A damaged file is repaired without a decision only when it is positively the organization's: recorded by an
+    # installation, or (agents, checked above) carrying the GENERATED header or a provenance record. Damage alone is never
+    # evidence that setup wrote it.
+    if ((Test-CorruptText $bytesNow) -and ($prev -or $rel -like '.github/agents/*')) { continue }
     if ($prev -and (Test-RecordedIntegrity $prev $fullPath)) { continue }
     $agentConflicts += [pscustomobject]@{ path = $rel; fullPath = $fullPath; reason = $(if ($prev) { 'changed after the last installation' } else { 'not recorded by any installation' }); hash = (Get-FileIntegrity $fullPath).rawSha256 }
 }
@@ -31402,7 +31468,8 @@ foreach ($rel in $generatedRel) {
 #    the refusal is reported and the run stops. A matching organization record is never taken as release qualification.
 $script:ReleaseSkillRecords = @()
 function Get-SkillReleaseDifference([string]$Root, [string]$Name) {
-    $now = Get-FawSkillFileHashes (Join-Path $Root ".github\skills\$Name")
+    $now = $null
+    try { $now = Get-FawSkillFileHashes (Join-Path $Root ".github\skills\$Name") } catch { return @("$Name (could not be read completely: $($_.Exception.Message))") }
     $want = @{}; foreach ($k in @($payloadFiles.Keys)) { if ($k.StartsWith(".github/skills/$Name/", [StringComparison]::Ordinal)) { $want[$k.Substring(".github/skills/$Name/".Length)] = [string]$payloadFiles[$k].sha256 } }
     if ($null -eq $now) { return @("$Name (no SKILL.md)") }
     $d = @()
@@ -31820,7 +31887,7 @@ try {
             'no changes' { Write-Host "  No setup commit was needed: $($gc.detail)." -ForegroundColor DarkGray }
             default { Write-Host "  No setup commit was made ($($gc.outcome)): $($gc.detail)." -ForegroundColor Yellow; Add-SetupWarning "No setup commit was made ($($gc.outcome)): $($gc.detail)." }
         }
-        if ($gc.skippedPaths.Count -and $gc.outcome -ne 'skipped') { Write-Host "  Left out of the setup commit (they hold uncommitted changes of yours): $($gc.skippedPaths -join ', ')" -ForegroundColor Yellow }
+        if ($gc.skippedPaths.Count -and $gc.outcome -ne 'skipped') { Write-Host "  Left out of the setup commit (they hold content of yours that setup cannot separate from its own changes; commit them yourself when ready): $($gc.skippedPaths -join ', ')" -ForegroundColor Yellow }
         try { Set-InstallState -Extra @{ gitCommit = [ordered]@{ outcome = $gc.outcome; detail = $gc.detail; head = $gc.head; files = $gc.paths.Count; leftOut = @($gc.skippedPaths) } } } catch { }
     }
 } finally {

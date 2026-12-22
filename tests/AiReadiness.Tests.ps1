@@ -141,9 +141,9 @@ Describe 'Security and consumers' {
 
 Describe 'Routing: the semantic-model team, and nobody else' {
 
-    It 'exactly 010 (lead), 015 (drafts and security) and 016 (validation) pin the skill' {
+    It 'exactly 010 (lead), 011 (model architecture, read-only review), 015 (drafts and security) and 016 (validation) pin the skill' {
         $pinning = @($script:Org.agents | Where-Object { @($_.skills.custom) + @($_.skills.preload) -contains 'fabric-ai-readiness' } | ForEach-Object { [string]$_.id })
-        @($pinning | Sort-Object) | Should -Be @('semantic-model-team-lead', 'semantic-security-ai-metadata-agent', 'semantic-validation-performance-agent')
+        @($pinning | Sort-Object) | Should -Be @('model-architecture-agent', 'semantic-model-team-lead', 'semantic-security-ai-metadata-agent', 'semantic-validation-performance-agent')
         foreach ($id in $pinning) { ($script:Org.agents | Where-Object { $_.id -eq $id }).team | Should -Be 'semantic-model' }
     }
 

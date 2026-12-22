@@ -17,204 +17,476 @@
                      "agents":  54,
                      "capabilities":  48
                  },
+    "capabilityRegister":  {
+                               "sha256":  "27FB73FF54EF39E409F38D887A59AC7E3B2171409F42650845EC8CBD4EAA4466",
+                               "reconciliation":  "reconciliationD5R",
+                               "reconciledOn":  "worktree 2699b89642b5e26b",
+                               "categoryCounts":  {
+                                                      "Implemented":  11,
+                                                      "Deterministically tested":  2,
+                                                      "Demonstrated live":  4,
+                                                      "Partially qualified":  29,
+                                                      "Deferred-not verified":  2
+                                                  },
+                               "openItems":  [
+                                                 "TR19",
+                                                 "GOV-03",
+                                                 "GOV-04 installed-product qualification",
+                                                 "B8",
+                                                 "B9"
+                                             ]
+                           },
     "capabilities":  [
                          {
                              "id":  "CAP-001",
-                             "name":  "Master coordination"
+                             "name":  "Master coordination",
+                             "record":  "d5r",
+                             "category":  "Partially qualified",
+                             "openGates":  [
+                                               "B8 (formal owner-reply gate)",
+                                               "choice between all route types not recorded live on O-12F46E66"
+                                           ]
                          },
                          {
                              "id":  "CAP-002",
-                             "name":  "Direct user selection of Team Leads"
+                             "name":  "Direct user selection of Team Leads",
+                             "record":  "d5r",
+                             "category":  "Partially qualified",
+                             "openGates":  [
+                                               "no live Lead-as-root session recorded on O-12F46E66",
+                                               "harness YAML reading not demonstrated"
+                                           ]
                          },
                          {
                              "id":  "CAP-003",
-                             "name":  "Direct selection of Architect and QA"
+                             "name":  "Direct selection of Architect and QA",
+                             "record":  "d5r",
+                             "category":  "Partially qualified",
+                             "openGates":  [
+                                               "harness YAML reading not demonstrated",
+                                               "002 covered only by the generic official-name match"
+                                           ]
                          },
                          {
                              "id":  "CAP-004",
-                             "name":  "Specialist delegation (Lead to own Worker)"
+                             "name":  "Specialist delegation (Lead to own Worker)",
+                             "record":  "d5r",
+                             "category":  "Demonstrated live",
+                             "openGates":  [
+
+                                           ]
                          },
                          {
                              "id":  "CAP-005",
-                             "name":  "Nested delegation"
+                             "name":  "Nested delegation",
+                             "record":  "d5r",
+                             "category":  "Partially qualified",
+                             "openGates":  [
+                                               "GOV-03 (owner-visible cancellation)"
+                                           ]
                          },
                          {
                              "id":  "CAP-006",
-                             "name":  "Lean session startup and status"
+                             "name":  "Lean session startup and status",
+                             "record":  "d5r",
+                             "category":  "Partially qualified",
+                             "openGates":  [
+                                               "harness YAML reading not demonstrated",
+                                               "session status READY after the -Verify of 2026-12-21T16:29:04Z and a new session not recorded in this order"
+                                           ]
                          },
                          {
                              "id":  "CAP-007",
-                             "name":  "Session ledger"
+                             "name":  "Session ledger",
+                             "record":  "d5r",
+                             "category":  "Partially qualified",
+                             "openGates":  [
+                                               "B8 (formal owner-reply gate)"
+                                           ]
                          },
                          {
                              "id":  "CAP-008",
-                             "name":  "WORK ORDER / WORK RESULT protocol"
+                             "name":  "WORK ORDER / WORK RESULT protocol",
+                             "record":  "d5r",
+                             "category":  "Demonstrated live",
+                             "openGates":  [
+
+                                           ]
                          },
                          {
                              "id":  "CAP-009",
-                             "name":  "Architect PLAN"
+                             "name":  "Architect PLAN",
+                             "record":  "d5r",
+                             "category":  "Partially qualified",
+                             "openGates":  [
+                                               "no PLAN produced on O-12F46E66"
+                                           ]
                          },
                          {
                              "id":  "CAP-010",
-                             "name":  "QA VERDICT"
+                             "name":  "QA VERDICT",
+                             "record":  "d5r",
+                             "category":  "Partially qualified",
+                             "openGates":  [
+                                               "VERDICT evidence from O-056DC5C4 (role 002 unchanged)"
+                                           ]
                          },
                          {
                              "id":  "CAP-011",
-                             "name":  "PBIVIZ_PLAN and REVIEW VERDICT payloads"
+                             "name":  "PBIVIZ_PLAN and REVIEW VERDICT payloads",
+                             "record":  "d5r",
+                             "category":  "Implemented",
+                             "openGates":  [
+
+                                           ]
                          },
                          {
                              "id":  "CAP-012",
-                             "name":  "Explicit authorization tokens"
+                             "name":  "Explicit authorization tokens",
+                             "record":  "d5r",
+                             "category":  "Demonstrated live",
+                             "openGates":  [
+
+                                           ]
                          },
                          {
                              "id":  "CAP-013",
-                             "name":  "Status vocabulary"
+                             "name":  "Status vocabulary",
+                             "record":  "d5r",
+                             "category":  "Partially qualified",
+                             "openGates":  [
+                                               "BLOCKED / ESCALATE / NEEDS INPUT not observed live on O-12F46E66"
+                                           ]
                          },
                          {
                              "id":  "CAP-014",
-                             "name":  "One writer per artifact and safe parallelism"
+                             "name":  "One writer per artifact and safe parallelism",
+                             "record":  "d5r",
+                             "category":  "Partially qualified",
+                             "openGates":  [
+
+                                           ]
                          },
                          {
                              "id":  "CAP-015",
-                             "name":  "Dispatch retry discipline"
+                             "name":  "Dispatch retry discipline",
+                             "record":  "d5r",
+                             "category":  "Implemented",
+                             "openGates":  [
+
+                                           ]
                          },
                          {
                              "id":  "CAP-016",
-                             "name":  "Local, Hybrid and Live operating modes"
+                             "name":  "Local, Hybrid and Live operating modes",
+                             "record":  "d5r",
+                             "category":  "Implemented",
+                             "openGates":  [
+
+                                           ]
                          },
                          {
                              "id":  "CAP-017",
-                             "name":  "Power BI MCP connection by root and reuse"
+                             "name":  "Power BI MCP connection by root and reuse",
+                             "record":  "d5r",
+                             "category":  "Partially qualified",
+                             "openGates":  [
+                                               "no live root-open/worker-reuse recorded on O-12F46E66"
+                                           ]
                          },
                          {
                              "id":  "CAP-018",
-                             "name":  "REST/CLI fallback"
+                             "name":  "REST/CLI fallback",
+                             "record":  "d5r",
+                             "category":  "Implemented",
+                             "openGates":  [
+
+                                           ]
                          },
                          {
                              "id":  "CAP-019",
-                             "name":  "Fabric MCP"
+                             "name":  "Fabric MCP",
+                             "record":  "d5r",
+                             "category":  "Partially qualified",
+                             "openGates":  [
+                                               "TR19"
+                                           ]
                          },
                          {
                              "id":  "CAP-020",
-                             "name":  "Microsoft Learn MCP"
+                             "name":  "Microsoft Learn MCP",
+                             "record":  "d5r",
+                             "category":  "Partially qualified",
+                             "openGates":  [
+                                               "TR19"
+                                           ]
                          },
                          {
                              "id":  "CAP-021",
-                             "name":  "Fabric IQ remote MCP (optional)"
+                             "name":  "Fabric IQ remote MCP (optional)",
+                             "record":  "d5r",
+                             "category":  "Deterministically tested",
+                             "openGates":  [
+                                               "live use not verified (optional, not configured)"
+                                           ]
                          },
                          {
                              "id":  "CAP-022",
-                             "name":  "Fabric Data Warehouse MCP (optional)"
+                             "name":  "Fabric Data Warehouse MCP (optional)",
+                             "record":  "d5r",
+                             "category":  "Deferred-not verified",
+                             "openGates":  [
+                                               "deferred by owner decision O-5"
+                                           ]
                          },
                          {
                              "id":  "CAP-023",
-                             "name":  "PBIVIZ project MCP"
+                             "name":  "PBIVIZ project MCP",
+                             "record":  "d5r",
+                             "category":  "Partially qualified",
+                             "openGates":  [
+                                               "TR19"
+                                           ]
                          },
                          {
                              "id":  "CAP-024",
-                             "name":  "CLI integrations"
+                             "name":  "CLI integrations",
+                             "record":  "d5r",
+                             "category":  "Implemented",
+                             "openGates":  [
+
+                                           ]
                          },
                          {
                              "id":  "CAP-025",
-                             "name":  "tool-status.json gating"
+                             "name":  "tool-status.json gating",
+                             "record":  "d5r",
+                             "category":  "Partially qualified",
+                             "openGates":  [
+                                               "release qualification depends on the installer release manifest (not implemented)"
+                                           ]
                          },
                          {
                              "id":  "CAP-026",
-                             "name":  "Custom skills (11)"
+                             "name":  "Custom skills (11)",
+                             "record":  "d5r",
+                             "category":  "Partially qualified",
+                             "openGates":  [
+                                               "harness YAML reading not demonstrated",
+                                               "EXTRA handling at install time is an installer task (not implemented)",
+                                               "R2 hidden files not recorded",
+                                               "R3 case-only rename shows as DRIFT / RE-RECORDED"
+                                           ]
                          },
                          {
                              "id":  "CAP-027",
-                             "name":  "Vendor skill catalogs"
+                             "name":  "Vendor skill catalogs",
+                             "record":  "d5r",
+                             "category":  "Partially qualified",
+                             "openGates":  [
+                                               "compatibility hold path not exercised"
+                                           ]
                          },
                          {
                              "id":  "CAP-028",
-                             "name":  "Skills inform, never authorise"
+                             "name":  "Skills inform, never authorise",
+                             "record":  "d5r",
+                             "category":  "Implemented",
+                             "openGates":  [
+
+                                           ]
                          },
                          {
                              "id":  "CAP-029",
-                             "name":  "Semantic modeling and DAX"
+                             "name":  "Semantic modeling and DAX",
+                             "record":  "d5r",
+                             "category":  "Partially qualified",
+                             "openGates":  [
+                                               "role behaviour not tested live"
+                                           ]
                          },
                          {
                              "id":  "CAP-030",
-                             "name":  "PBIR and reporting, paginated"
+                             "name":  "PBIR and reporting, paginated",
+                             "record":  "d5r",
+                             "category":  "Implemented",
+                             "openGates":  [
+
+                                           ]
                          },
                          {
                              "id":  "CAP-031",
-                             "name":  "Data engineering (notebooks, lakehouse, warehouse, SQL DB, dataflows, pipelines, RTI, FabricIQ/Ontology, Project Osmos)"
+                             "name":  "Data engineering (notebooks, lakehouse, warehouse, SQL DB, dataflows, pipelines, RTI, FabricIQ/Ontology, Project Osmos)",
+                             "record":  "d5r",
+                             "category":  "Partially qualified",
+                             "openGates":  [
+                                               "role behaviour structural only"
+                                           ]
                          },
                          {
                              "id":  "CAP-032",
-                             "name":  "Applications and integrations (Python, SDK, REST, XMLA, ODBC, documents)"
+                             "name":  "Applications and integrations (Python, SDK, REST, XMLA, ODBC, documents)",
+                             "record":  "d5r",
+                             "category":  "Implemented",
+                             "openGates":  [
+
+                                           ]
                          },
                          {
                              "id":  "CAP-033",
-                             "name":  "Administration (workspaces, capacity, access, monitoring)"
+                             "name":  "Administration (workspaces, capacity, access, monitoring)",
+                             "record":  "d5r",
+                             "category":  "Partially qualified",
+                             "openGates":  [
+                                               "role behaviour not tested"
+                                           ]
                          },
                          {
                              "id":  "CAP-034",
-                             "name":  "ALM (Git, GitHub, Azure DevOps, Fabric Git, releases, pbi-tools) and independent repositories"
+                             "name":  "ALM (Git, GitHub, Azure DevOps, Fabric Git, releases, pbi-tools) and independent repositories",
+                             "record":  "d5r",
+                             "category":  "Implemented",
+                             "openGates":  [
+
+                                           ]
                          },
                          {
                              "id":  "CAP-035",
-                             "name":  "Governance rules (PROD read-only, environment parameterisation, secrets)"
+                             "name":  "Governance rules (PROD read-only, environment parameterisation, secrets)",
+                             "record":  "d5r",
+                             "category":  "Partially qualified",
+                             "openGates":  [
+                                               "PROD read-only not tested live"
+                                           ]
                          },
                          {
                              "id":  "CAP-036",
-                             "name":  "PBIVIZ development and repository lifecycle"
+                             "name":  "PBIVIZ development and repository lifecycle",
+                             "record":  "d5r",
+                             "category":  "Partially qualified",
+                             "openGates":  [
+                                               "no Pbiviz-Alm.ps1 test output"
+                                           ]
                          },
                          {
                              "id":  "CAP-037",
-                             "name":  "Capability maintenance (vendor sync, skill inventory, coverage, tooling, installer health, managed-file review)"
+                             "name":  "Capability maintenance (vendor sync, skill inventory, coverage, tooling, installer health, managed-file review)",
+                             "record":  "d5r",
+                             "category":  "Partially qualified",
+                             "openGates":  [
+                                               "installer use of -AdoptHouseSkillFiles defined only in the handoff (not implemented)",
+                                               "R2 hidden files not recorded",
+                                               "R3 case-only rename shows as DRIFT / RE-RECORDED"
+                                           ]
                          },
                          {
                              "id":  "CAP-038",
-                             "name":  "Housekeeping (task folders, preview/execute with token)"
+                             "name":  "Housekeeping (task folders, preview/execute with token)",
+                             "record":  "d5r",
+                             "category":  "Partially qualified",
+                             "openGates":  [
+                                               "token-gated -Execute/-Restore not evidenced"
+                                           ]
                          },
                          {
                              "id":  "CAP-039",
-                             "name":  "Terminal hygiene"
+                             "name":  "Terminal hygiene",
+                             "record":  "d5r",
+                             "category":  "Implemented",
+                             "openGates":  [
+
+                                           ]
                          },
                          {
                              "id":  "CAP-040",
-                             "name":  "Secret protection"
+                             "name":  "Secret protection",
+                             "record":  "d5r",
+                             "category":  "Partially qualified",
+                             "openGates":  [
+                                               "behavioural rule, not tested"
+                                           ]
                          },
                          {
                              "id":  "CAP-041",
-                             "name":  "Installed-manifest integrity and generated-organization provenance"
+                             "name":  "Installed-manifest integrity and generated-organization provenance",
+                             "record":  "d5r",
+                             "category":  "Partially qualified",
+                             "openGates":  [
+                                               "installed-manifest half waits for the installer",
+                                               "R2 hidden files not recorded",
+                                               "R3 case-only rename shows as DRIFT / RE-RECORDED"
+                                           ]
                          },
                          {
                              "id":  "CAP-042",
-                             "name":  "AI readiness"
+                             "name":  "AI readiness",
+                             "record":  "d5r",
+                             "category":  "Implemented",
+                             "openGates":  [
+
+                                           ]
                          },
                          {
                              "id":  "CAP-043",
-                             "name":  "Capability maintenance on request (Master routes \"run maintenance\" to 070)"
+                             "name":  "Capability maintenance on request (Master routes \"run maintenance\" to 070)",
+                             "record":  "d5r",
+                             "category":  "Partially qualified",
+                             "openGates":  [
+                                               "routing of the plain phrase \"run maintenance\" not recorded"
+                                           ]
                          },
                          {
                              "id":  "CAP-044",
-                             "name":  "Dispatch health diagnostics"
+                             "name":  "Dispatch health diagnostics",
+                             "record":  "d5r",
+                             "category":  "Partially qualified",
+                             "openGates":  [
+                                               "GOV-03",
+                                               "runtime failure path not exercised"
+                                           ]
                          },
                          {
                              "id":  "CAP-045",
-                             "name":  "Multi-root workspace file"
+                             "name":  "Multi-root workspace file",
+                             "record":  "d5r",
+                             "category":  "Deferred-not verified",
+                             "openGates":  [
+                                               "installer health and installed-product qualification are installer/B8-owned (O-4)"
+                                           ]
                          },
                          {
                              "id":  "CAP-046",
-                             "name":  "Model selection per role"
+                             "name":  "Model selection per role",
+                             "record":  "d5r",
+                             "category":  "Demonstrated live",
+                             "openGates":  [
+
+                                           ]
                          },
                          {
                              "id":  "CAP-047",
-                             "name":  "Governance hook and session readiness"
+                             "name":  "Governance hook and session readiness",
+                             "record":  "d5r",
+                             "category":  "Partially qualified",
+                             "openGates":  [
+                                               "TR19",
+                                               "GOV-03"
+                                           ]
                          },
                          {
                              "id":  "CAP-048",
-                             "name":  "Least-privilege tool grants"
+                             "name":  "Least-privilege tool grants",
+                             "record":  "d5r",
+                             "category":  "Deterministically tested",
+                             "openGates":  [
+
+                                           ]
                          }
                      ],
     "capabilityQualificationGap":  {
                                        "capabilities":  48,
-                                       "recordedAt":  "worktree a6101c87777cfe92",
-                                       "note":  "The register records its latest qualification (b7ar) on the Phase A working tree a6101c87777cfe92; the accepted Draft 5 commit 1acaa5a (fingerprint e6b4ecf0ec3ec772) was qualified by the official suite 140/140 (Section C4), -Check drift 0 and validator 0 FAIL / 0 WARN on the committed tree. WR-03 / WR-04 Draft 5 acceptance is not asserted by the transfer manifest."
+                                       "recordedAt":  "worktree 2699b89642b5e26b",
+                                       "note":  "The final reconciliation (reconciliationD5R) records each capability\u0027s current category and open gates on the candidate inventory 2699b89642b5e26b (Implemented 11, Deterministically tested 2, Demonstrated live 4, Partially qualified 29, Deferred-not verified 2). The accepted commit 1acaa5a (fingerprint e6b4ecf0ec3ec772) was locked after that reconciliation and differs from the reconciled candidate (for example tests/fixtures/frontmatter-names.json); it was checked by the C4 organization suite 140/140, -Check drift 0 and validator 0 FAIL. No capability qualification is attributed to the commit by this record; TR19, GOV-03, GOV-04, B8 and B9 remain open."
                                    },
     "policy":  "committed blobs only; explicit allowlist; blob id, raw and LF SHA-256 verified against the transfer manifest; hygiene scan; text only, LF, UTF-8 without BOM",
     "hygieneExceptions":  [

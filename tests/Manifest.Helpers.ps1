@@ -67,7 +67,7 @@ function New-SkillCatalogFixture {
 # containment and side-effect helpers come along (they are no-ops until a workspace root is set), and when a requested
 # function uses the organization runtime libraries (Get-Faw*, *-FawJsonc*, Read-FawJsoncFile ...), the embedded payload
 # and those libraries are loaded exactly as the installer loads them: from the verified payload, never from a workspace.
-$script:InstallerInfrastructure = @('Get-BytesSha256Hex', 'Get-ContentIntegrity', 'Get-FileIntegrity', 'ConvertTo-RelPath', 'Get-ReparseKind', 'Get-ContainmentProblem', 'Assert-SafeManagedPath', 'Add-SideEffect', 'Get-SideEffectSummary', 'Get-StopMessage')
+$script:InstallerInfrastructure = @('Get-BytesSha256Hex', 'Get-ContentIntegrity', 'Get-FileIntegrity', 'ConvertTo-RelPath', 'Get-ReparseTag', 'Test-CloudPlaceholderTag', 'Get-ReparseKind', 'Get-ContainmentProblem', 'Assert-SafeManagedPath', 'Add-SideEffect', 'Get-SideEffectSummary', 'Get-StopMessage')
 function Get-InstallerFunctionLoader {
     param([Parameter(Mandatory)][string[]]$Name, [switch]$WithRuntime)
     $ast = [System.Management.Automation.Language.Parser]::ParseFile((Get-InstallerPath), [ref]$null, [ref]$null)
