@@ -82,8 +82,11 @@ generates them on each machine from the payload.
   in the register decides; when it names another tree than the commit, the
   sync stops unless you pass `-CapabilityGapNote "<reason>"`, which records the
   gap in `tools/payload-manifest.json`. The tool reads committed
-  blobs only, never a working tree. Every file must be in the transfer manifest
-  of that commit (whose pinned tree, when recorded, must match), inside the
+  blobs only, never a working tree. The transfer manifest (format
+  `faw-transfer-manifest/1`, or `fabric-draft2-` to
+  `fabric-draft5-transfer-manifest/1`) must name that commit and record no
+  reconciliation issue. Every file must be in it (its pinned tree, when
+  recorded, must match the commit), inside the
   allowlist and clean in the hygiene scan; the few exceptions are named in the
   tool and listed in the payload manifest. A transfer manifest that excludes
   personal agents or skills at the pinned commit is refused: the payload is

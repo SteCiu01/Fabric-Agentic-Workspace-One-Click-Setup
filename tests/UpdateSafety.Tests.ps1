@@ -404,6 +404,22 @@ Describe 'The setup commit holds only what the run changed (real Git)' {
         @(& git -C $r.dir diff --cached --raw 2>$null) | Should -Be $indexBefore
     }
 
+    It 'a change of yours staged on another path is neither committed nor unstaged by the setup commit' {
+        if (-not $script:HasGit) { Set-ItResult -Skipped -Because 'git is not installed'; return }
+        $r = New-CommitRepo 'staged-elsewhere'
+        Set-Content -LiteralPath (Join-Path $r.dir 'notes.txt') -Value 'my staged work'
+        & git -C $r.dir add -- notes.txt 2>$null
+        Set-Content -LiteralPath (Join-Path $r.dir 'notes.txt') -Value 'my staged work, edited again (unstaged)'
+        $stagedBlob = (@(& git -C $r.dir ls-files -s -- notes.txt 2>$null) -join '')
+        Invoke-RunChanges $r
+        $res = Invoke-SetupCommit -Root $r.dir -DeclaredPaths $script:Declared -BackupEntries $r.entries -BackupFilesDir $r.files -CreatedRepository $false
+        $res.outcome | Should -Be 'committed' -Because $res.detail
+        @(Get-Committed $r.dir) | Should -Not -Contain 'notes.txt'
+        (@(& git -C $r.dir ls-files -s -- notes.txt 2>$null) -join '') | Should -Be $stagedBlob -Because 'your staged version stays staged'
+        [IO.File]::ReadAllText((Join-Path $r.dir 'notes.txt')) | Should -Match 'edited again' -Because 'your unstaged edit is untouched'
+        @(& git -C $r.dir diff --cached --name-only 2>$null) | Should -Be @('notes.txt')
+    }
+
     It 'a merge-managed file with uncommitted edits of yours is left out and named' {
         if (-not $script:HasGit) { Set-ItResult -Skipped -Because 'git is not installed'; return }
         $r = New-CommitRepo 'merge'

@@ -72,9 +72,9 @@ Describe 'Clean installation' {
         $m.schemaVersion | Should -Be 2
         $m.productVersion | Should -Be '0.10.0'
         $m.source.payloadCommit | Should -Be $script:Payload.source.commit
-        $m.source.sourceConfiguration | Should -Be 'O-12F46E66'
-        $m.fileCount | Should -Be 205
-        @($m.files | Where-Object { $_.source -eq 'payload' }).Count | Should -Be 149
+        $m.source.sourceConfiguration | Should -Be 'O-931F0145'
+        $m.fileCount | Should -Be 206
+        @($m.files | Where-Object { $_.source -eq 'payload' }).Count | Should -Be 150
         @($m.files | Where-Object { $_.source -eq 'generated' }).Count | Should -Be 55
         @($m.files | Where-Object { $_.kind -ne 'text' }).Count | Should -Be 0
         $s = Get-Json (Join-Path $script:Clean '.github\agent-docs\local\install-state.json')
@@ -124,7 +124,7 @@ Describe 'Clean installation' {
         $before = Get-Snapshot (Join-Path $script:Clean '.github\agents')
         $r = Invoke-InstallerProvision -Target $script:Clean -Sandbox $script:Base
         $r.ExitCode | Should -Be 0
-        $r.Output | Should -Match 'Organization sources: 0 written, 0 updated, 149 unchanged, 0 repaired, 0 replaced with your copy kept in the backup, 0 kept'
+        $r.Output | Should -Match 'Organization sources: 0 written, 0 updated, 150 unchanged, 0 repaired, 0 replaced with your copy kept in the backup, 0 kept'
         (Get-Snapshot (Join-Path $script:Clean '.github\agents')) | ConvertTo-Json | Should -Be ($before | ConvertTo-Json)
     }
 

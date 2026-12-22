@@ -3,15 +3,15 @@
     "note":  "Attributable record of the organization payload embedded in the installer. Maintainer evidence: the installer does not read this file.",
     "source":  {
                    "repository":  "organization source repository",
-                   "commit":  "0dd6c8476b33ac11fce3bdf62a636fab9680912d",
+                   "commit":  "1acaa5aeba8202b140c9be4d0f8509ae0095e6a7",
                    "branch":  "main",
-                   "transferManifestSha256":  "EADE44481A43F68E8707BEBE8AD5B91A13D619E2217F6042A27A8E2542B2D5A9"
+                   "transferManifestSha256":  "17352AE73870EDE3E4A0B54D7782AB6C12FD81F55F8AA622BF187E737EB8D171"
                },
     "identity":  {
-                     "configuration":  "O-12F46E66",
+                     "configuration":  "O-931F0145",
                      "contract":  "R-00C74C8E",
-                     "fingerprintV3":  "02b430266ded9ecb",
-                     "fingerprintV3Files":  206,
+                     "fingerprintV3":  "e6b4ecf0ec3ec772",
+                     "fingerprintV3Files":  207,
                      "skillsetV3":  "b2faf4de6da00f93",
                      "skillsetV3Files":  27,
                      "agents":  54,
@@ -204,7 +204,7 @@
                          },
                          {
                              "id":  "CAP-047",
-                             "name":  "Session identity governance"
+                             "name":  "Governance hook and session readiness"
                          },
                          {
                              "id":  "CAP-048",
@@ -214,7 +214,7 @@
     "capabilityQualificationGap":  {
                                        "capabilities":  48,
                                        "recordedAt":  "worktree a6101c87777cfe92",
-                                       "note":  "The register records its latest qualification (b7ar) on the Phase A working tree a6101c87777cfe92; the accepted Draft 4 commit 0dd6c84 (fingerprint 02b430266ded9ecb) was qualified by the official suite 122/122, the reused hook 421/421 and authorization 169/169 campaigns and fresh session 72efec58. WR-04 content reconciliation (48/48) has owner decisions open."
+                                       "note":  "The register records its latest qualification (b7ar) on the Phase A working tree a6101c87777cfe92; the accepted Draft 5 commit 1acaa5a (fingerprint e6b4ecf0ec3ec772) was qualified by the official suite 140/140 (Section C4), -Check drift 0 and validator 0 FAIL / 0 WARN on the committed tree. WR-03 / WR-04 Draft 5 acceptance is not asserted by the transfer manifest."
                                    },
     "policy":  "committed blobs only; explicit allowlist; blob id, raw and LF SHA-256 verified against the transfer manifest; hygiene scan; text only, LF, UTF-8 without BOM",
     "hygieneExceptions":  [
@@ -227,8 +227,8 @@
                               }
                           ],
     "counts":  {
-                   "embedded":  151,
-                   "transfer":  149,
+                   "embedded":  152,
+                   "transfer":  150,
                    "transferMerge":  2,
                    "generatedAtInstall":  55
                },
@@ -242,10 +242,10 @@
                        "differing":  [
 
                                      ],
-                       "configuration":  "O-12F46E66",
+                       "configuration":  "O-931F0145",
                        "contract":  "R-00C74C8E"
                    },
-    "regionSha256":  "883667EEBA59B87A32BAF9ED0BD785D43A09CFB1F24F548975EE78B4D366FE9C",
+    "regionSha256":  "6A9E47C03C31DF4DD70C669B3D7C29B35286489EE9D97B2FD544B6F1F8D671EF",
     "files":  [
                   {
                       "path":  ".gitattributes",
@@ -268,10 +268,10 @@
                   {
                       "path":  ".github/agent-docs/Get-SessionStatus.ps1",
                       "class":  "TRANSFER",
-                      "blobSha1":  "2352ef7f395d899e46d47815f0c6b9aaf2f29374",
-                      "sourceSha256Lf":  "17A0765D71BD8DE8F73280E95F40A433FAC53E900A8F124AF290DF732CFCD0AA",
-                      "payloadSha256":  "17A0765D71BD8DE8F73280E95F40A433FAC53E900A8F124AF290DF732CFCD0AA",
-                      "bytes":  57780,
+                      "blobSha1":  "a3f6f71ea6091b46d56a968588a484773f1a6653",
+                      "sourceSha256Lf":  "196F0827E44D110D1FAA55E115057CC6161ADC59568046B09D208599F8FB8449",
+                      "payloadSha256":  "196F0827E44D110D1FAA55E115057CC6161ADC59568046B09D208599F8FB8449",
+                      "bytes":  59448,
                       "transform":  null
                   },
                   {
@@ -313,19 +313,19 @@
                   {
                       "path":  ".github/agent-docs/working-flow-reference.md",
                       "class":  "TRANSFER",
-                      "blobSha1":  "80741181455041eb5f84ac3b9ff70071ab73c269",
-                      "sourceSha256Lf":  "7C2ED14D897945829DE5D6B69D04C25E73E273454F83067380F803D0DA3E22C1",
-                      "payloadSha256":  "7C2ED14D897945829DE5D6B69D04C25E73E273454F83067380F803D0DA3E22C1",
-                      "bytes":  37334,
+                      "blobSha1":  "535579b53e701fec1674f1c9ea4e9a7c0d49ad1f",
+                      "sourceSha256Lf":  "362B12E15E2FF48A19EA1F3B4A7852ECC57D12DBDE17992F0967E92030177DDC",
+                      "payloadSha256":  "362B12E15E2FF48A19EA1F3B4A7852ECC57D12DBDE17992F0967E92030177DDC",
+                      "bytes":  38711,
                       "transform":  null
                   },
                   {
                       "path":  ".github/agent-org/README.md",
                       "class":  "TRANSFER",
-                      "blobSha1":  "6859f65774f5fdb73a2f8c1316610fd58bfff4ae",
-                      "sourceSha256Lf":  "DBEB0207162653F546B160969B0DAF42226CACE5F402557AF9AD723AD58C1933",
-                      "payloadSha256":  "DBEB0207162653F546B160969B0DAF42226CACE5F402557AF9AD723AD58C1933",
-                      "bytes":  28389,
+                      "blobSha1":  "5220c98a3dd885839f2c491cb271dc83e8be41c1",
+                      "sourceSha256Lf":  "4E63A69F17466E4573893AD44750CA2013CB54713EC72CF7EA9086A69286717B",
+                      "payloadSha256":  "4E63A69F17466E4573893AD44750CA2013CB54713EC72CF7EA9086A69286717B",
+                      "bytes":  33342,
                       "transform":  null
                   },
                   {
@@ -376,10 +376,10 @@
                   {
                       "path":  ".github/agent-org/organization.json",
                       "class":  "TRANSFER",
-                      "blobSha1":  "e0335fa5718cd814b6bd1bda0d7a73020454834f",
-                      "sourceSha256Lf":  "EB44B47509853E9B915A1A25BB6AC6712A1F02F75ED8EA89A00B5E9CCB6F24AE",
-                      "payloadSha256":  "EB44B47509853E9B915A1A25BB6AC6712A1F02F75ED8EA89A00B5E9CCB6F24AE",
-                      "bytes":  144794,
+                      "blobSha1":  "8006ce7e2ccae589306f690aa9cd86fc17bb7807",
+                      "sourceSha256Lf":  "18253FE5D2653FBBC988505376B28A222DA5F8FB58F4BC69ADA320503B8D3B2A",
+                      "payloadSha256":  "18253FE5D2653FBBC988505376B28A222DA5F8FB58F4BC69ADA320503B8D3B2A",
+                      "bytes":  144870,
                       "transform":  null
                   },
                   {
@@ -448,10 +448,10 @@
                   {
                       "path":  ".github/agent-org/roles/011-model-architecture.md",
                       "class":  "TRANSFER",
-                      "blobSha1":  "3082d05b8ace61b43031fcf442aa127c272cb740",
-                      "sourceSha256Lf":  "D9227C6387D536469AD5E6749217286C3E104C49ADEC31C41149F01B90BD6F3D",
-                      "payloadSha256":  "D9227C6387D536469AD5E6749217286C3E104C49ADEC31C41149F01B90BD6F3D",
-                      "bytes":  2218,
+                      "blobSha1":  "294c1721ee8bd9b06d8c4eb3a460d2e6e57808de",
+                      "sourceSha256Lf":  "9DE0154F3F82ED600EE21757D6B0AE00A3C090390602689DC7745E793DDDD35A",
+                      "payloadSha256":  "9DE0154F3F82ED600EE21757D6B0AE00A3C090390602689DC7745E793DDDD35A",
+                      "bytes":  2588,
                       "transform":  null
                   },
                   {
@@ -979,10 +979,10 @@
                   {
                       "path":  ".github/agent-org/runtime/ownership.ps1",
                       "class":  "TRANSFER",
-                      "blobSha1":  "c5879859915ced83086e76ea086caf42bb13c679",
-                      "sourceSha256Lf":  "721EDAEC6BF903F48CB6C8D053A54802C3F00299CFC3AD2F2B27B76EDBD36082",
-                      "payloadSha256":  "721EDAEC6BF903F48CB6C8D053A54802C3F00299CFC3AD2F2B27B76EDBD36082",
-                      "bytes":  9228,
+                      "blobSha1":  "3e2f695ab4d6779047d1893a6721ddd5cf403890",
+                      "sourceSha256Lf":  "FFB2EBF40C2A766CEE016C6AED5AAE0FF839E60068E61B7BF558F99C1CC4E662",
+                      "payloadSha256":  "FFB2EBF40C2A766CEE016C6AED5AAE0FF839E60068E61B7BF558F99C1CC4E662",
+                      "bytes":  24505,
                       "transform":  null
                   },
                   {
@@ -1006,10 +1006,10 @@
                   {
                       "path":  ".github/agent-org/tests/Invoke-OrganizationTests.ps1",
                       "class":  "TRANSFER",
-                      "blobSha1":  "b6c17760acf1ad13b60d409fa4bfe0d1707d350c",
-                      "sourceSha256Lf":  "E07053888306620A2F8E45AA0C1DFD8D354AD00752D7B5BBFD0AE4C1198D4C9D",
-                      "payloadSha256":  "E07053888306620A2F8E45AA0C1DFD8D354AD00752D7B5BBFD0AE4C1198D4C9D",
-                      "bytes":  111372,
+                      "blobSha1":  "ae09864bda47fbe7abac966b3efee7d76a47f5f4",
+                      "sourceSha256Lf":  "96C7E73E435FB7C4517AFAD1A9A5F29585AA15160CE306CA11B3FE0F55CEB89C",
+                      "payloadSha256":  "96C7E73E435FB7C4517AFAD1A9A5F29585AA15160CE306CA11B3FE0F55CEB89C",
+                      "bytes":  132990,
                       "transform":  null
                   },
                   {
@@ -1073,6 +1073,15 @@
                       "sourceSha256Lf":  "90095B0765CB6CD875BDD23CB5D97790CD3E7382FACE6C2BBDC30139650C599E",
                       "payloadSha256":  "90095B0765CB6CD875BDD23CB5D97790CD3E7382FACE6C2BBDC30139650C599E",
                       "bytes":  12793,
+                      "transform":  null
+                  },
+                  {
+                      "path":  ".github/agent-org/tests/fixtures/frontmatter-names.json",
+                      "class":  "TRANSFER",
+                      "blobSha1":  "66a4cad4058ffd2dc9c9b689c962b1dd4bfcfb48",
+                      "sourceSha256Lf":  "250F626ECDE51EB469B37FD4262245038460D8E97217C428D5248B0E228D2D7A",
+                      "payloadSha256":  "250F626ECDE51EB469B37FD4262245038460D8E97217C428D5248B0E228D2D7A",
+                      "bytes":  22981,
                       "transform":  null
                   },
                   {
@@ -1267,10 +1276,10 @@
                   {
                       "path":  ".github/agent-org/tools/Build-AgentOrganization.ps1",
                       "class":  "TRANSFER",
-                      "blobSha1":  "6aa412134f107e57da6f7d0ecbf4784f4cfe2af9",
-                      "sourceSha256Lf":  "FB7987F0CF4531334E315BEA726FF3ABE13452133B285D90BB7CA18110F5E923",
-                      "payloadSha256":  "FB7987F0CF4531334E315BEA726FF3ABE13452133B285D90BB7CA18110F5E923",
-                      "bytes":  61518,
+                      "blobSha1":  "109f9c3fe199291bf6f334089da18cd0d61b87d2",
+                      "sourceSha256Lf":  "74AD356F9DA064A3F821483A9F72C6F9BCB2CF0B580E470080885664DB1E9A40",
+                      "payloadSha256":  "74AD356F9DA064A3F821483A9F72C6F9BCB2CF0B580E470080885664DB1E9A40",
+                      "bytes":  66955,
                       "transform":  null
                   },
                   {
@@ -1303,10 +1312,10 @@
                   {
                       "path":  ".github/agent-org/tools/Test-AgentOrganization.ps1",
                       "class":  "TRANSFER",
-                      "blobSha1":  "91f57a2915ac875cd5b9f2086d5b0799c8f919d3",
-                      "sourceSha256Lf":  "21850D93B3F4A2E3822DEA9670DD6DCDE4055C65F372E7534B01C4E58930ED11",
-                      "payloadSha256":  "21850D93B3F4A2E3822DEA9670DD6DCDE4055C65F372E7534B01C4E58930ED11",
-                      "bytes":  55149,
+                      "blobSha1":  "faac43ed1c2d915a60b8e6d6486ae5c7b0d12611",
+                      "sourceSha256Lf":  "1DD28BE133B0D8C0845D44F101023835D576332F2F39F309289B4721E09E7961",
+                      "payloadSha256":  "1DD28BE133B0D8C0845D44F101023835D576332F2F39F309289B4721E09E7961",
+                      "bytes":  70397,
                       "transform":  null
                   },
                   {

@@ -125,9 +125,10 @@ $tm = [IO.File]::ReadAllText($tmFull) | ConvertFrom-Json
 # Two manifest formats are accepted and normalised to one record shape:
 #   faw-transfer-manifest/1            source.commit, files[] (blobSha1, sha256Raw, sha256Lf, text), summary
 #   fabric-draft2-transfer-manifest/1  pinnedCommit, manifest[] (blob, sha256, sha256Lf), counts.byClass, committed
-#                                      fingerprint and equivalence to the accepted working tree (also draft3 and draft4;
-#                                      draft4 excludes personal agents and skills from the fingerprint: none at the pin)
-if ($tm.schema -in @('fabric-draft2-transfer-manifest/1', 'fabric-draft3-transfer-manifest/1', 'fabric-draft4-transfer-manifest/1')) {
+#                                      fingerprint and equivalence to the accepted working tree (also draft3, draft4 and
+#                                      draft5; draft4 and later exclude personal agents and skills from the fingerprint:
+#                                      none at the pin)
+if ($tm.schema -in @('fabric-draft2-transfer-manifest/1', 'fabric-draft3-transfer-manifest/1', 'fabric-draft4-transfer-manifest/1', 'fabric-draft5-transfer-manifest/1')) {
     if ($tm.PSObject.Properties['personalExcluded'] -and @($tm.personalExcluded).Count) { Write-Error 'the transfer manifest excludes personal files at the pinned commit: a distributed payload is built only from a commit without personal content'; exit 2 }
     if ($tm.PSObject.Properties['pinnedTree']) {
         $tree = (Invoke-GitText @('rev-parse', "$Commit^{tree}")).Trim()
